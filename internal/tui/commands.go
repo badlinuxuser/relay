@@ -17,9 +17,9 @@ import (
 
 // helpText is shown only when the help page cannot be opened in a browser.
 const helpText = `Relay help is a web page: run /help to open it, or open <backend address>/ui/help.
-Quick reference: /models pick a model · /mode small|medium|hard|maximum|ultra · /agent on|off · /keys API keys · /connections OAuth connections
+Quick reference: /models pick a model · /mode small|medium|hard|maximum|ultracode · /agent on|off · /keys API keys · /connections OAuth connections
 /preset <name>|none · /compare <model> <model> <text> · /new · /sessions · /load <id> · /clear · /quit
-Ultra-Coding: /mode ultra (or the ULTRA-CODE button under an answer): confirm with a button, choose 2 to 8 models and each model with buttons · /team changes the team
+Ultra-Coding: /mode ultracode (or the ULTRA-CODE button under an answer): confirm with a button, choose 2 to 8 models and each model with buttons · /agents manages the team (alias: /team)
 Buttons under an answer: Writing the tools or skills · ULTRA-CODE (click, or alt+1 / alt+2; off in /settings)
 Servers: /ollama · /llamacpp <model.gguf | folder | org/repo | URL> [flags] · /stop (pick what to stop)
 Settings: /settings (page) · /thoughts on|off · /mouse on|off · f2 or /select (select and copy text) · /copy (last answer)
@@ -304,21 +304,35 @@ func (m model) command(line string) (tea.Model, tea.Cmd) {
 		m.catAt = time.Time{} // keys may change which models are available: ask again
 		return m, nil
 
-	case "/team":
+	case "/team", "/agents":
 		if m.mode != "ultra" {
-			m.addNotice("Ultra-Coding is off. Use /mode ultra (or the ULTRA-CODE button under an answer).")
+			m.addNotice("/agents is available only in UltraCode. Enable it with /mode ultracode first.")
 			return m, nil
 		}
+		if m.streaming {
+			m.addNotice("Finish or stop the current UltraCode task before changing the team.")
+			return m, nil
+		}
+		if len(args) > 0 && args[0] == "list" {
+			if m.sess == nil || len(m.sess.Team) == 0 {
+				m.addNotice("No team members are configured.")
+			} else {
+				m.addNotice("Team members: " + strings.Join(m.sess.Team, ", "))
+			}
+			return m, nil
+		}
+		m.addNotice("Choose the UltraCode team. The leader remains your selected primary model.")
 		c := m.startUltra(true)
 		return m, c
 
 	case "/mode":
-		if len(args) >= 1 && args[0] == "ultra" {
+		if len(args) >= 1 && (args[0] == "ultracode" || args[0] == "ultra") {
 			c := m.startUltra(false) // the warning, the number of models and each model: all with buttons
 			return m, c
 		}
 		if len(args) != 1 {
-			m.addNotice("Current mode: " + m.mode + ". Usage: /mode " + strings.Join(m.modeNames(), "|") + "|ultra (Ultra-Coding: agent only, asks to confirm)")
+			currentMode := displayModeName(m.mode)
+			m.addNotice("Current mode: " + currentMode + ". Usage: /mode " + strings.Join(m.modeNames(), "|") + "|ultracode (Ultra-Coding: agent only, asks to confirm)")
 			return m, nil
 		}
 		for _, n := range m.modeNames() {

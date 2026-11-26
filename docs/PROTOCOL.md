@@ -15,7 +15,7 @@ Relay's MCP client targets protocol `2025-06-18` and accepts `2025-03-26` for le
 
 | Method and path | Description |
 |---|---|
-| `GET /api/health` | no authorization: `{"ok":true,"version":"0.4.0"}`; a client restarts a backend of another version |
+| `GET /api/health` | no authorization: `{"ok":true,"version":"0.4.1"}`; a client restarts a backend of another version |
 | `GET /api/status` | modes (`effective`: the chain that is really used), models, providers (number of keys and how many are usable), processes, local servers that answer now (`servers`), usage, presets, MCP (`mcp`: names of connected servers; `mcp_servers`: the servers without their tools; `mcp_error`), `skills` (installed, with `enabled` and `builtin`), and the user's `settings` |
 | `GET /api/models` | every model to choose from: the ones the providers report (`ollama/…`, `ollama-cloud/…`, `gemini/…`), official providers first; a provider without access adds nothing (models from the config show only with `discover = "none"`); `providers` has the number found, `local`, `skipped` ("no key") and `error`. `?refresh=1` asks the providers again; adding or deleting a key clears the 60 s cache by itself |
 | `GET /api/sessions` | list of sessions (no messages), with `tokens_in`, `tokens_out`, `cost` |
@@ -184,7 +184,7 @@ Current limitations are intentional and must not be mistaken for full specificat
 ## 0.4.0 additions
 
 - `GET /api/sessions/{id}/ultra` returns `{"leader","min","max","models":[{id,provider,name,kind,cost,available,why}]}`: the leader of the team, the number of members that can be chosen (`min`..`max`, the leader not counted) and the models that can be members (the leader is not in the list).
-- `POST /api/sessions/{id}/settings`: new fields `confirm_ultra` (bool) and `team` (model ids). `mode: "ultra"` is refused with 409 unless the agent is on (in this request or before), `confirm_ultra` is true and `team` is given; `team` is checked (2 to `max_team` members besides the leader, each usable now, no duplicates, not the leader; 400 otherwise). `team` alone, while the mode is on, changes the team. Turning the agent off while the mode is `ultra`, or setting another mode, leaves Ultra-Coding.
+- `POST /api/sessions/{id}/settings`: new fields `confirm_ultra` (bool) and `team` (model ids). `mode: "ultra"` (the internal mode id selected by `/mode ultracode`) is refused with 409 unless the agent is on (in this request or before), `confirm_ultra` is true and `team` is given; `team` is checked (2 to `max_team` members besides the leader, each usable now, no duplicates, not the leader; 400 otherwise). `team` alone, while the mode is on, changes the team. Turning the agent off while the mode is `ultra`, or setting another mode, leaves Ultra-Coding.
 - In mode `ultra`, `POST /api/sessions/{id}/messages` is a task for the team: the leader runs with `team_roster`, `team_delegate` and `team_delegate_parallel`. Progress lines are `notice` events with `kind: "team"`; status lines start with `Status: `. A session without a team gets "Status: No team yet".
 - Event `team_usage` (`model`, `in`, `out`, `cost`): the usage of a team member; it is added to the session totals but is not the context size.
 - Settings: `suggestions` (bool, default true): the buttons under the answers of the ordinary chat (interface only).

@@ -1,8 +1,39 @@
+## Unreleased — Ultra-Coding refinements
+
+- Ultra palette now transitions through the Small/Medium/Hard colours: green → purple → red → green; Maximum's rainbow is excluded.
+- The public mode command is `/mode ultracode` (the old `/mode ultra` remains an alias; internal/API mode id stays `ultra`).
+- Strengthened leader instructions: direct user address to the leader means the whole team is being addressed, not a request for solo execution.
+
+## Unreleased — Ultra-Coding thoughts and persistent plans
+
+- Ultra-Coding now streams the Team Leader's reasoning as separate `thinking` events only when the global **Show thoughts** setting is enabled (`/thoughts on|off`). Team stages and model calls remain visible regardless of that setting.
+- The leader's thoughts retain their own dimmed visual block and model label; they are not merged into the final answer or activity events.
+- `PLAN.md` is now persistent across UltraCode requests. Existing content is preserved, each new task receives a separate section, and execution events append to the current log instead of replacing the project plan.
+- The leader prompt now requires reading the existing plan first, reusing relevant work, and updating an existing task section for retries/continuations rather than repeating the plan.
+
 # Changelog
+
+## 0.4.1 — Ultra-Coding leadership and quiet execution
+
+### Team Leader behaviour
+
+- The Team Leader is explicitly limited to planning, assigning work, reviewing member answers, resolving contradictions and assembling the final result. It must not impersonate a member or recreate a missing deliverable.
+- Ultra-Coding no longer streams leader drafts, internal plans, thinking, tool narration, member transcripts or intermediate coordination. Only required approvals/authentication events and the final integrated answer (or a concise stop notice) are shown. Persisted session history is compacted to the user task and final answer/stop notice, so internal traces do not reappear when a session is reopened.
+- A member API failure, timeout, empty answer, unavailable member, or explicit `UNABLE:` response stops the entire request. Parallel calls cancel outstanding siblings where possible. The leader cannot silently retry, reassign, reduce the team or finish the missing work itself.
+- Team-tool errors now abort the agent loop instead of being returned as ordinary tool feedback that invites the leader to try another route.
+- User-editable leader prompts remain supported, but immutable execution guardrails are appended after them so older/custom prompt files cannot override fail-fast behaviour. The built-in Ultra skill and help pages were updated.
+
+### Visual behaviour
+
+- Removed the BOOM particle overlay and activation mascot reaction. Ultra now uses a stable palette and the existing smooth theme cross-fade only.
+
+### Verification
+
+- Go formatting completed. Full Go tests/build could not be run in this environment: the project requires Go 1.24.2, while only Go 1.23.2 is installed and network access prevents downloading the required toolchain and modules. Run `go test ./...` and `go build ./...` with Go 1.24.2 before release.
 
 ## 0.4.0 — Ultra-Coding with buttons, two buttons under answers, BOOM
 
-### Ultra-Coding (`/mode ultra`, `/team`, the ULTRA-CODE button)
+### Ultra-Coding (`/mode ultracode`, `/team`, the ULTRA-CODE button)
 
 - A mode of the agent in which the model the user chose (the Team Leader) works with a team of 2 to 8 further models (the leader is not counted: 2 means the leader and 2 more models) that **the user chooses**. Relay does no analysis and suggests no models: there is no usage statistics code, no ranking, no roles chosen by Relay.
 - Everything is chosen with buttons, the lists of the `/models` kind: the warning about tokens and money (**Agree** / **Cancel**), the number of members (2 to the number that the usable models can fill), and one list per place in the team (usable models with provider and cost class: free / paid / price unknown, never guessed; the leader and the chosen ones are not offered). Esc in any list stops the flow and nothing is changed. The backend is asked once, at the end, with the finished team (`settings`: `mode`, `confirm_ultra`, `agent`, `team`); it checks everything again (agent, confirmation, 2..8 members besides the leader, models exist and are usable, no duplicates, not the leader). The team is saved with the session; `/team` chooses it again.

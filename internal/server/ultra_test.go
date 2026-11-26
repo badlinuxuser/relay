@@ -3,11 +3,15 @@ package server
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"relay/internal/config"
 	"relay/internal/proto"
+	"relay/internal/provider"
+	"relay/internal/session"
 )
 
 func newUltraTestServer(t *testing.T) (*Server, func(method, path, body string) *httptest.ResponseRecorder) {
@@ -147,5 +151,77 @@ func TestOnlySkillsAndPromptsAreSeeded(t *testing.T) {
 		if s.promptFileTest(rel) != "" {
 			t.Errorf("%s must not be written: Relay has no tools as files", rel)
 		}
+	}
+}
+
+func TestUltraHistoryKeepsOnlyUserTaskAndFinalAnswer(t *testing.T) {
+	old := []provider.Message{
+		{Role: "user", Content: "previous task"},
+		{Role: "assistant", Content: "previous answer"},
+		{Role: "user", Content: "current task"},
+		{Role: "assistant", Content: "internal plan", ToolCalls: []provider.ToolCall{{ID: "1", Name: "team_delegate"}}},
+		{Role: "tool", Name: "team_delegate", Content: "member transcript"},
+		{Role: "assistant", Content: "final integrated answer"},
+	}
+	got := compactUltraMessages(old, 2, "final integrated answer", "")
+	if len(got) != 4 || got[0].Content != "previous task" || got[1].Content != "previous answer" || got[2].Content != "current task" || got[3].Content != "final integrated answer" {
+		t.Fatalf("unexpected compacted Ultra history: %+v", got)
+	}
+	failed := compactUltraMessages(old, 2, "", "team stopped")
+	if len(failed) != 4 || failed[3].Content != "team stopped" {
+		t.Fatalf("failure history should keep only the stop notice: %+v", failed)
+	}
+}
+
+func TestUltraPlanCreatesPlanInWorkspaceAndAppendsActivity(t *testing.T) {
+	workspace := t.TempDir()
+	sess := &session.Session{Workspace: workspace}
+	write, err := ultraPlan(sess, "Build a Telegram bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	planPath := filepath.Join(workspace, "PLAN.md")
+	if err := os.WriteFile(planPath, []byte("# Leader plan\\n\\n1. Design the architecture.\\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	write("TASK assigned to model-a · design architecture")
+	b, err := os.ReadFile(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, want := range []string{"Build a Telegram bot", "Design the architecture", "TASK assigned to model-a"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("PLAN.md does not contain %q: %s", want, text)
+		}
+	}
+
+	// A later request must append a new task section, not erase the old plan.
+	_, err = ultraPlan(sess, "Add a health-check endpoint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text = string(b)
+	for _, want := range []string{"Build a Telegram bot", "Design the architecture", "TASK assigned to model-a", "Add a health-check endpoint"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("updating PLAN.md lost %q: %s", want, text)
+		}
+	}
+
+	// Retrying the same task resumes its section instead of creating a duplicate.
+	_, err = ultraPlan(sess, "Add a health-check endpoint")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err = os.ReadFile(planPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(b), "## Task: Add a health-check endpoint"); got != 1 {
+		t.Errorf("same task should have one PLAN section, got %d", got)
 	}
 }

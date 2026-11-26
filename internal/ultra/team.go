@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"relay/internal/proto"
-	"relay/internal/provider"
 )
 
 // Limits bound everything the team may do in one request. All of them are enforced for the
@@ -48,7 +47,7 @@ type Caller func(ctx context.Context, modelID, system, user string) (CallResult,
 // State is what the team knows about one member during the request.
 type State struct {
 	Calls, Failures int
-	Down            bool // failed twice in a row, or hit a rate limit: not used any more
+	Down            bool // any failed or unavailable response stops this request
 	In, Out         int
 	Cost            float64
 	LastError       string
@@ -72,13 +71,13 @@ type Team struct {
 	MemberPrompt string // template with {{role}} and {{model}}; empty: DefaultMemberPrompt
 	// Emit shows progress in the conversation (may be nil). OnUsage adds the usage of a member to
 	// the session; it is called one at a time.
-	Emit    func(proto.Event)
-	OnUsage func(model string, in, out int, cost float64)
+	Emit       func(proto.Event)
+	OnUsage    func(model string, in, out int, cost float64)
+	OnActivity func(kind, model, detail string)
 
 	mu    sync.Mutex
 	state map[string]*State
 	usage Usage
-	tasks map[string]int // calls per member and task, to tell a revision from a new task
 
 	nudges int // how many times the leader was reminded to use the team
 }
@@ -86,7 +85,7 @@ type Team struct {
 // NewTeam makes a team for one request.
 func NewTeam(leader string, members []Member, lim Limits, call Caller) *Team {
 	return &Team{Leader: leader, Members: members, Limits: lim, Call: call,
-		state: map[string]*State{}, tasks: map[string]int{}}
+		state: map[string]*State{}}
 }
 
 func (t *Team) emit(kind, text string) {
@@ -105,7 +104,7 @@ func (t *Team) find(ref string) (Member, error) {
 		return Member{}, errors.New("member is required")
 	}
 	if ref == t.Leader {
-		return Member{}, errors.New("the leader cannot be given a task: do it yourself")
+		return Member{}, errors.New("the leader is the coordinator, not a team member; assign this task to a selected member")
 	}
 	var match []Member
 	for i, m := range t.Members {
@@ -151,7 +150,7 @@ func (t *Team) reserve(ctx context.Context, m Member) error {
 		t.usage.BudgetHit = fmt.Sprintf("the spending limit of $%.2f for the team", lim.MaxCostUSD)
 	}
 	if t.usage.BudgetHit != "" {
-		return fmt.Errorf("the team budget is used up: %s. Finish the work yourself with what you have", t.usage.BudgetHit)
+		return fmt.Errorf("the team budget is used up: %s. Ultra-Coding is stopping; the leader must not replace the team", t.usage.BudgetHit)
 	}
 	t.usage.Delegations++
 	return nil
@@ -189,18 +188,11 @@ func (t *Team) Delegate(ctx context.Context, ref, role, task, extra string) (str
 	if err := t.reserve(ctx, m); err != nil {
 		return "", err
 	}
-	t.mu.Lock()
-	key := m.ID + "\x00" + short(task, 40)
-	t.tasks[key]++
-	revision := t.tasks[key] > 1
-	t.mu.Unlock()
-	if revision {
-		t.emit("Requesting revision", m.ID+" · "+short(task, 50))
-	} else {
-		t.emit("Working", m.ID+" · "+short(task, 70))
-	}
 
 	system := renderMemberPrompt(t.MemberPrompt, m.ID, role)
+	if t.OnActivity != nil {
+		t.OnActivity("call", m.ID, short(task, 180))
+	}
 	user := clip(strings.TrimSpace(task), t.Limits.MaxContextChars)
 	if strings.TrimSpace(extra) != "" {
 		user += "\n\n## Context from the leader\n" + clip(strings.TrimSpace(extra), t.Limits.MaxContextChars)
@@ -215,15 +207,23 @@ func (t *Team) Delegate(ctx context.Context, ref, role, task, extra string) (str
 	if err == nil && strings.TrimSpace(res.Text) == "" {
 		err = errors.New("the model sent no answer")
 	}
+	if err == nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(res.Text)), "UNABLE:") {
+		err = fmt.Errorf("the member reported that it could not complete the task: %s", short(res.Text, 180))
+	}
 	t.record(m, res, err)
+	if t.OnActivity != nil {
+		if err != nil {
+			t.OnActivity("failed", m.ID, shortErr(err))
+		} else {
+			t.OnActivity("result", m.ID, "Ответ получен · "+short(res.Text, 180))
+		}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("member %s failed: %s. You can give the task to another member or do it yourself", m.ID, shortErr(err))
+		return "", fmt.Errorf("member %s did not return a usable answer: %s. The whole Ultra-Coding request must stop; do not reassign this work and do not let the leader replace the member", m.ID, shortErr(err))
 	}
-	t.emit("Reviewing results", fmt.Sprintf("%s answered (%d in, %d out tokens)", m.ID, res.In, res.Out))
-	t.emit("Answer of "+m.ID, short(res.Text, 400))
 	return clip(strings.TrimSpace(res.Text), t.Limits.MaxResultChars), nil
 }
 
@@ -258,14 +258,14 @@ func (t *Team) record(m Member, res CallResult, err error) {
 		s.Failures = 0
 		return
 	}
+	if errors.Is(err, context.Canceled) {
+		return // a sibling or the user cancelled this call; it is not a member failure
+	}
 	s.Failures++
 	s.LastError = shortErr(err)
-	var pe *provider.Error
-	if (errors.As(err, &pe) && (pe.RateLimited || pe.NoKey || pe.Billing || pe.Auth)) || s.Failures >= 2 {
-		if !s.Down {
-			s.Down = true
-			t.usage.Failed++
-		}
+	if !s.Down {
+		s.Down = true
+		t.usage.Failed++
 	}
 }
 
@@ -279,12 +279,9 @@ func (t *Team) Nudge() string {
 	}
 	t.nudges++
 	if t.nudges == 1 {
-		return fmt.Sprintf("Do not give the final answer yet. The user chose %d models to work with you and none of them has done anything. "+
-			"Use the team now: with team_delegate or team_delegate_parallel give the members real work. For example an independent review of what you did, "+
-			"tests for it, or your own solution of the hard part to compare with theirs. Read what they send back, fix what is wrong, and only then answer.", len(t.Members))
+		return fmt.Sprintf("Do not answer the user yet. The user selected %d team members. Make a short internal plan and use team_delegate or team_delegate_parallel to assign the substantive parts to the selected members now. You are only the planner, reviewer and final integrator: do not take over a member's assigned role or produce its deliverable yourself.", len(t.Members))
 	}
-	return "You still have not used the team, and the user expects it. Call team_delegate now with at least one member, " +
-		"even for a small task (for example ask a member to check your answer or to find what you missed). Then give the final answer."
+	return "The team has still not been used. Do not perform the task alone and do not provide a premature answer. Delegate the work to the selected members; if no member can complete it, stop and report that the team did not complete the task."
 }
 
 // Usage returns the totals so far.
@@ -301,14 +298,14 @@ func (t *Team) Roster() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Leader: %s (you).\n", t.Leader)
 	if len(t.Members) == 0 {
-		b.WriteString("There are no team members: do the work yourself.\n")
+		b.WriteString("There are no team members: Ultra-Coding cannot proceed without the selected team.\n")
 		return b.String()
 	}
 	for i, m := range t.Members {
 		s := t.st(m.ID)
 		status := "available"
 		if s.Down {
-			status = "down: " + s.LastError
+			status = "failed: " + s.LastError
 		}
 		fmt.Fprintf(&b, "%d. %s · %s · %s · calls: %d\n", i+1, m.ID, m.CostClass(), status, s.Calls)
 	}
@@ -329,7 +326,11 @@ func (t *Team) Report(stopped bool) (status, text string) {
 	sort.Strings(ids)
 	for _, id := range ids {
 		s := t.state[id]
-		parts = append(parts, fmt.Sprintf("%s: %d calls, %d in / %d out tokens", id, s.Calls, s.In, s.Out))
+		part := fmt.Sprintf("%s: %d calls, %d in / %d out tokens", id, s.Calls, s.In, s.Out)
+		if s.Down && s.LastError != "" {
+			part += " · failed: " + s.LastError
+		}
+		parts = append(parts, part)
 	}
 	t.mu.Unlock()
 	unused := len(t.Members) > 0 && u.Delegations == 0
@@ -355,7 +356,7 @@ func (t *Team) Report(stopped bool) (status, text string) {
 		text += fmt.Sprintf(". %d member(s) went down", u.Failed)
 	}
 	if unused {
-		text += ". The leader did not give the team any work"
+		text += ". The leader did not delegate the task; no solo completion is allowed"
 	}
 	return status, text
 }

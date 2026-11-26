@@ -327,6 +327,7 @@ func sessionInfo(sess *session.Session, withMessages bool) proto.SessionInfo {
 		ID: sess.ID, Title: sess.Title, Mode: sess.Mode, Model: sess.Model,
 		Preset: sess.Preset, Agent: sess.Agent, Workspace: sess.Workspace, Updated: sess.Updated,
 		TokensIn: sess.TokensIn, TokensOut: sess.TokensOut, Cost: sess.Cost, Context: sess.LastIn,
+		Team: sess.Team,
 	}
 	if withMessages {
 		si.Messages = sess.Messages

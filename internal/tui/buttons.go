@@ -12,7 +12,7 @@ import (
 //	  ULTRA-CODE
 //
 // Both switch the agent on. The first sends a request that tells the model that the user wants to write
-// a tool or a skill, and the model asks which one. The second works like /mode ultra: the warning with
+// a tool or a skill, and the model asks which one. The second works like /mode ultracode: the warning with
 // buttons, then the number of models, then the models, and after that the user says what to do.
 // They are a list of two rows at the end of the feed, right under the answer, and scroll with it; click a row, choose with ↑ ↓ and enter, or press alt+1 / alt+2.
 // They are not shown with the agent, in Ultra-Coding, or when the setting is off.
@@ -71,7 +71,7 @@ func (m model) answerButtonsVisible() bool {
 	if m.cl == nil || m.sess == nil || m.streaming || m.approval != nil || m.ov.kind != ovNone || m.uflow != nil {
 		return false
 	}
-	if m.mode == "ultra" || m.boomActive() || m.pickerOpen() || m.selecting {
+	if m.mode == "ultra" || m.pickerOpen() || m.selecting {
 		return false
 	}
 	if !m.appSettings().Suggestions || len(m.entries) == 0 {

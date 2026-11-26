@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"reflect"
 	"strings"
 	"testing"
 
@@ -23,55 +22,28 @@ func TestUltraUsesTheMaximumSpritesAndStandsStillWithoutMotion(t *testing.T) {
 	if a, b := ultraTheme(1), ultraTheme(500); a.accent != b.accent {
 		t.Error("with reduced motion the colours stand still")
 	}
-	m := testModel()
-	m.boomStart, m.frame = 5, 8
-	if m.boomActive() {
-		t.Error("no BOOM with reduced motion")
-	}
 	t.Setenv("RELAY_REDUCED_MOTION", "0")
 	t.Setenv("NO_MOTION", "")
-	if reducedMotion() || !m.boomActive() {
+	if reducedMotion() {
 		t.Error("0 and empty mean motion is on")
 	}
-	if ultraTheme(1).accent == ultraTheme(40).accent {
-		t.Error("the spectrum must move")
+	if ultraTheme(0).accent != "#67DD5D" || ultraTheme(80).accent != "#A07CFF" ||
+		ultraTheme(160).accent != "#FF4D6A" || ultraTheme(240).accent != "#67DD5D" {
+		t.Error("Ultra palette must transition green -> purple -> red -> green")
 	}
 }
 
-func TestBoomFliesOutWhenSwitchedOnAndInWhenSwitchedOff(t *testing.T) {
-	out, in := boomCells(80, 20, 3, true), boomCells(80, 20, 3, false)
-	if len(out) == 0 || len(in) == 0 {
-		t.Fatal("the burst has particles")
-	}
-	for pos := range out {
-		if pos[0] < 0 || pos[0] >= 80 || pos[1] < 0 || pos[1] >= 20 {
-			t.Fatalf("a particle is outside the screen: %v", pos)
-		}
-	}
-	if reflect.DeepEqual(out, in) {
-		t.Error("switching off must look different from switching on")
-	}
-	if len(boomCells(5, 2, 3, true)) != 0 {
-		t.Error("a tiny screen has no effect")
-	}
+func TestUltraActivationUsesOnlyThemeColourTransition(t *testing.T) {
 	m := testModel()
-	m.frame, m.boomStart, m.boomOn = 10, 6, true
-	st := newStyles(themeFor("small", 0))
-	rows, ok := m.boomRows(80, 20, st)
-	if !ok || len(rows) != 20 {
-		t.Fatalf("rows = %d ok = %v", len(rows), ok)
+	m.mode = "ultra"
+	m.transFrom, m.transStart, m.frame = "small", 10, 12
+	if p, on := m.transition(); !on || p <= 0 || p >= 1 {
+		t.Fatalf("expected an in-progress colour transition, got %v %v", p, on)
 	}
-	if text := plainText(strings.Join(rows, "\n")); !strings.Contains(text, "B O O M !") || !strings.Contains(text, "ULTRA-CODING") {
-		t.Errorf("the words of the effect are missing:\n%s", text)
-	}
-	m.boomOn = false
-	rows, _ = m.boomRows(80, 20, st)
-	if text := plainText(strings.Join(rows, "\n")); !strings.Contains(text, "o f f") {
-		t.Errorf("the switch-off effect says so:\n%s", text)
-	}
-	m.frame = m.boomStart + boomTicks
-	if _, ok := m.boomRows(80, 20, st); ok {
-		t.Error("the effect ends")
+	st := newStyles(themeFor("ultra", 12))
+	rows := m.feedRows(m.mainWidth(), m.bodyHeight(), st)
+	if strings.Contains(plainText(strings.Join(rows, "\n")), "B O O M") {
+		t.Fatal("Ultra activation must not show a burst animation")
 	}
 }
 
@@ -391,5 +363,14 @@ func TestArrowKeysLeaveTheInputAloneWhenTheUserIsTyping(t *testing.T) {
 	ultra, _ = press(t, ultra, tea.KeyDown)
 	if ultra.btnSel != 0 {
 		t.Error("no buttons in Ultra-Coding: the arrows are not taken")
+	}
+}
+
+func TestUltraPublicModeName(t *testing.T) {
+	if got := displayModeName("ultra"); got != "ultracode" {
+		t.Fatalf("display mode name = %q", got)
+	}
+	if got := displayModeName("small"); got != "small" {
+		t.Fatalf("ordinary mode name changed: %q", got)
 	}
 }

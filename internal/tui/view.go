@@ -180,6 +180,31 @@ func renderEntry(e entry, w int, st styles) []string {
 			}
 		}
 
+	case eTeamActivity:
+		label, style := "TEAM", st.soft
+		switch e.activity {
+		case "plan":
+			label, style = "PLAN", st.accentBold
+		case "task":
+			label, style = "TASK", lipgloss.NewStyle().Foreground(lipgloss.Color("#A78BFA")).Bold(true)
+		case "call":
+			label, style = "CALL", lipgloss.NewStyle().Foreground(lipgloss.Color("#60A5FA"))
+		case "result":
+			label, style = "RESULT", lipgloss.NewStyle().Foreground(lipgloss.Color("#67DD8A"))
+		case "review":
+			label, style = "REVIEW", lipgloss.NewStyle().Foreground(lipgloss.Color("#45C7C7")).Bold(true)
+		case "failed":
+			label, style = "FAILED", st.red
+		}
+		who := ""
+		if e.model != "" {
+			who = " · " + e.model
+		}
+		out = append(out, "  "+style.Render("◆ "+label)+st.dim.Render(who))
+		for _, l := range wrapText(e.text, body) {
+			out = append(out, "    "+st.text.Render(l))
+		}
+		out = append(out, "")
 	case eNotice:
 		for _, l := range wrapText(e.text, body) {
 			out = append(out, st.dim.Render("· "+l))
@@ -372,7 +397,7 @@ func (m model) header(st styles) string {
 		modeLabel = m.ultraLabel()
 	}
 	if _, on := m.transition(); on {
-		modeLabel = st.dim.Render(m.transFrom) + st.dim.Render(" → ") + st.accentBold.Render(m.mode)
+		modeLabel = st.dim.Render(displayModeName(m.transFrom)) + st.dim.Render(" → ") + st.accentBold.Render(displayModeName(m.mode))
 	}
 	s := " " + st.accentBold.Render("◆ Relay") + "  " +
 		st.dim.Render("mode ") + modeLabel + "  " +
@@ -495,9 +520,6 @@ func (m model) feedRows(mainW, bodyH int, st styles) []string {
 	end := min(total, start+bodyH)
 	visible := windowOf(parts, start, end)
 
-	if boom, ok := m.boomRows(mainW-1, bodyH, st); ok { // BOOM: Ultra-Coding was switched on or off
-		return boom
-	}
 	var pick []string
 	if m.approval != nil {
 		pick = m.approvalLines(mainW-1, bodyH, st)

@@ -462,6 +462,9 @@ func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.R
 		out, err = tool.Run(tctx, args)
 	}
 	if err != nil {
+		if stop, ok := tool.(tools.AbortOnError); ok && stop.AbortOnError() {
+			sess.Cancelled = true
+		}
 		if strings.TrimSpace(out) != "" {
 			out += "\n"
 		}

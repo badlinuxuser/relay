@@ -34,7 +34,7 @@ func ultraInfoCmd(cl *client.Client, id string) tea.Cmd {
 	}
 }
 
-// startUltra begins the flow: from /mode ultra, the ULTRA-CODE button, or /team (retake).
+// startUltra begins the flow: from /mode ultracode, the ULTRA-CODE button, or /team (retake).
 func (m *model) startUltra(retake bool) tea.Cmd {
 	if m.cl == nil || m.sess == nil {
 		m.addNotice("Not connected to the backend yet")

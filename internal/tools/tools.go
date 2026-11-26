@@ -12,6 +12,10 @@ import (
 )
 
 // Tool это один инструмент, доступный модели.
+// AbortOnError marks a tool whose failure must stop the whole agent request.
+// Ultra-Coding team tools implement it: the leader may never silently replace a failed member.
+type AbortOnError interface{ AbortOnError() bool }
+
 type Tool interface {
 	Spec() provider.ToolSpec
 	// NeedsApproval: требуется ли подтверждение пользователя перед запуском.

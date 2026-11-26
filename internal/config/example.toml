@@ -175,11 +175,11 @@ max_steps = 24
 models = ["opus", "gpt", "sonnet", "gemini-flash"]
 max_steps = 40
 
-# Ultra-Coding (/mode ultra, agent only) needs no [modes.ultra]: when the user does not choose a
+# Ultra-Coding (/mode ultracode, agent only) needs no [modes.ultra]: when the user does not choose a
 # model, it uses the chain of "hard" with more steps. Write [modes.ultra] to set your own.
 
 # ------------------------------------------------------------- Ultra-Coding
-# /mode ultra confirm (with the agent on) lets the model you chose lead a team of other models.
+# /mode ultracode confirm (with the agent on) lets the model you chose lead a team of other models.
 # These are the limits of ONE request. They are for the whole team together. All are optional.
 # [ultra]
 # max_team = 8          # the most members besides the leader (2 to 8): the team is the leader and up to 8 more

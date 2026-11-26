@@ -109,9 +109,9 @@ footer{grid-column:1/-1;color:var(--dim);font-size:13px;border-top:1px solid var
 
 <section id="new">
 <h2>What's new</h2>
-<h3>0.4.0</h3>
+<h3>0.4.1</h3>
 <ul>
-  <li><b>Ultra-Coding</b> (<code>/mode ultra</code> or the ULTRA-CODE button): the model you chose leads a team of 2 to 8 models that you choose yourself, with buttons. BOOM effect when it is switched on and off. See <a href="#ultra">Ultra-Coding</a>.</li>
+  <li><b>Ultra-Coding</b> (<code>/mode ultra</code> or the ULTRA-CODE button): the model you chose leads a team of 2 to 8 models that you choose yourself, with buttons. A smooth colour transition when it is switched on; no burst animation. See <a href="#ultra">Ultra-Coding</a>.</li>
   <li><b>Buttons under the answers</b>: <b>Writing the tools or skills</b> and a rainbow <b>ULTRA-CODE</b> button. See <a href="#buttons">Buttons under the answers</a>.</li>
   <li><b>Files you can edit</b>: the base skills and the prompts of Ultra-Coding are written to your Relay folder on the first start. See <a href="#files">Files you can edit</a>.</li>
 </ul>
@@ -304,7 +304,7 @@ relay mcp test files</code></pre>
 
 <section id="ultra">
 <h2>Ultra-Coding</h2>
-<p>A mode of the agent for big tasks. The model you chose becomes the <b>Team Leader</b>: it plans, gives parts of the work to other models (the <b>members</b>), checks what they send back and writes the final answer. <b>You</b> choose how many models help the leader (2 to 8; the leader is not counted: 2 means the leader and 2 more models) and each of them, with buttons. Relay does not analyse anything and does not suggest models: the choice is yours. The work stays in one request and one conversation.</p>
+<p>A mode of the agent for big tasks. The model you chose becomes the <b>Team Leader</b>: it plans, delegates substantive work to other models (the <b>members</b>), checks their answers and assembles one final answer. <b>You</b> choose how many models help the leader (2 to 8; the leader is not counted: 2 means the leader and 2 more models) and each of them, with buttons. Relay does not analyse anything and does not suggest models: the choice is yours. The work stays in one request and one conversation.</p>
 <div class="note"><b>It can cost a lot.</b> One task goes to several models, and the leader reads all their answers. That uses many more tokens (and money with paid models) than an ordinary request. The team has a budget, but the costs are real. Relay shows this warning first, with buttons, and you can refuse.</div>
 <h3>Switch it on</h3>
 <p>Three ways, all the same: <code>/mode ultra</code>, the <b>ULTRA-CODE</b> button under an answer, and (to change the team later) <code>/team</code>. Each step is a list of buttons like the one of <code>/models</code>: <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>enter</kbd>, or click a row; <kbd>esc</kbd> stops and nothing changes.</p>
@@ -312,15 +312,15 @@ relay mcp test files</code></pre>
   <li><b>The warning.</b> Buttons <b>Agree</b> and <b>Cancel</b>. If the agent is off, it is switched on when the team is ready.</li>
   <li><b>How many models.</b> Buttons from 2 to 8 members besides the leader; the list stops at the number that your usable models can fill.</li>
   <li><b>Each model.</b> One list for each place in the team: the models that you can use now with their provider and cost (free on this computer, paid, or "price unknown": never guessed). The leader and the models you already chose are not in it.</li>
-  <li><b>BOOM.</b> When the team is ready the mode switches on with a burst of rainbow colours (the colours of the mode name); it plays again, flying inwards, when you switch the mode off. With <code>RELAY_REDUCED_MOTION=1</code> or <code>NO_MOTION=1</code> there is no animation.</li>
-  <li><b>Say what to do.</b> From now on every message is a task for the team. The leader (the model you chose, or the first of the <code>hard</code> chain with <code>auto</code>) plans, gives tasks with <code>team_delegate</code> or <code>team_delegate_parallel</code> (it names a role for each task), reads and compares the answers, asks for corrections, writes the files and runs the commands itself (each action asks you as always) and gives the final answer.</li>
+  <li><b>Colour transition.</b> The previous theme smoothly blends into the stable Ultra palette. There is no burst or extra activation animation.</li>
+  <li><b>Say what to do.</b> From now on every message is a task for the team. The leader (the model you chose, or the first of the <code>hard</code> chain with <code>auto</code>) is strictly the planner, reviewer and integrator: it delegates substantive work to the selected members, checks their answers, resolves contradictions and assembles one final answer. It does not take over a member’s assigned role.</li>
 </ol>
-<p><b>The leader must use the team.</b> If it tries to give the final answer without having given the members any work, Relay sends it back (twice at most) and says so in a line. If it still does not, the result says "The leader did not give the team any work".</p>
-<p><b>Who did what.</b> In this mode every thought and every action in the feed says which model it belongs to (<code>thinking · model</code>, <code>⚙ tool · model</code>). What the members do is shown by lines <code>Working: model · task</code> and <code>Answer of model: ...</code>.</p>
+<p><b>The leader must use the team.</b> If it tries to answer without delegating, Relay gives up to two internal reminders. If it still does not use the team, the request stops; the leader cannot complete it alone.</p>
+<p><b>Quiet coordination.</b> The leader’s plans, intermediate text, tool narration and member transcripts stay internal. You see necessary approvals, one final integrated answer, or a concise failure notice. Team token use and cost remain part of the session totals.</p>
 <p>The mode ends with <code>/mode small</code> (or another mode) or when you turn the agent off; <kbd>ctrl</kbd>+<kbd>t</kbd> never enters it. The team is kept for the whole session: <code>/team</code> chooses it again.</p>
-<p>Progress lines: Planning tasks, Working, Reviewing results, Requesting revision, Completed, Partially completed, Stopped. The result ends with what the team used; the tokens and cost of the members are part of the session totals.</p>
+
 <h3>Members and the leader</h3>
-<p>A member gets one task and the context the leader chose, and answers in text. It has no tools, does not see the conversation and cannot change the team. Only the leader acts on the computer. If a member fails twice or hits a rate limit, the leader is told and finishes the work (the status is then Partially completed).</p>
+<p>A member gets one task and the context the leader chose, and answers in text. It has no tools, does not see the conversation and cannot change the team. If any member fails, times out or returns an empty answer, the entire request stops. The leader does not replace that member or continue with a smaller team.</p>
 <h3>Limits</h3>
 <p>One budget for the whole team, in <code>config.toml</code>: <code>[ultra]</code> <code>max_team</code> (members besides the leader, up to 8), <code>max_delegations</code> (12), <code>max_parallel</code> (3), <code>max_tokens</code> (400000), <code>budget_usd</code> (5; 0 = none; only models with a price in <code>[[models]]</code> count) and <code>timeout_minutes</code> (20). <kbd>esc</kbd> stops outstanding calls. Details: <code>docs/ULTRA_CODING.md</code>.</p>
 </section>

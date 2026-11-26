@@ -9,7 +9,7 @@ import (
 	"relay/internal/settings"
 )
 
-const Version = "0.4.0"
+const Version = "0.4.4"
 
 // UltraWarning is shown before Ultra-Coding is switched on.
 const UltraWarning = "Ultra-Coding sends one task to several models at once and the leader reads all of their answers. " +
@@ -70,6 +70,7 @@ type SessionInfo struct {
 	Agent     bool               `json:"agent"`
 	Workspace string             `json:"workspace"`
 	Updated   time.Time          `json:"updated"`
+	Team      []string           `json:"team,omitempty"`
 	Messages  []provider.Message `json:"messages,omitempty"`
 	// Spent in this session.
 	TokensIn  int     `json:"tokens_in"`

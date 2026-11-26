@@ -1,0 +1,183 @@
+--- a/relay/CHANGELOG.md
++++ b/relay/CHANGELOG.md
+@@ -3,6 +3,13 @@
+ - Ultra palette now transitions through the Small/Medium/Hard colours: green → purple → red → green; Maximum's rainbow is excluded.
+ - The public mode command is `/mode ultracode` (the old `/mode ultra` remains an alias; internal/API mode id stays `ultra`).
+ - Strengthened leader instructions: direct user address to the leader means the whole team is being addressed, not a request for solo execution.
++
++## Unreleased — Ultra-Coding thoughts and persistent plans
++
++- Ultra-Coding now streams the Team Leader's reasoning as separate `thinking` events only when the global **Show thoughts** setting is enabled (`/thoughts on|off`). Team stages and model calls remain visible regardless of that setting.
++- The leader's thoughts retain their own dimmed visual block and model label; they are not merged into the final answer or activity events.
++- `PLAN.md` is now persistent across UltraCode requests. Existing content is preserved, each new task receives a separate section, and execution events append to the current log instead of replacing the project plan.
++- The leader prompt now requires reading the existing plan first, reusing relevant work, and updating an existing task section for retries/continuations rather than repeating the plan.
+ 
+ # Changelog
+ 
+--- a/relay/docs/ULTRA_CODING.md
++++ b/relay/docs/ULTRA_CODING.md
+@@ -60,3 +60,10 @@
+ ## Not included
+ 
+ Members with tools, members approving their own actions, recursive delegation, automatic choice or ranking of models, spending beyond the budget.
++
++
++## Thoughts and persistent plans
++
++The Team Leader's reasoning is streamed as a separate, dimmed `thinking` block only when the global **Show thoughts** setting is enabled (`/thoughts on` or `/thoughts off`). Disabling thoughts does not hide PLAN, TASK, CALL, RESULT, REVIEW or FAILED activity events.
++
++`PLAN.md` is persistent for the whole workspace. Relay creates it on the first UltraCode run and preserves it on later runs. Each new task gets its own section; retries and continuations should update the relevant section rather than duplicating it. The leader is instructed to read the existing plan before planning.
+--- a/relay/internal/proto/proto.go
++++ b/relay/internal/proto/proto.go
+@@ -9,7 +9,7 @@
+ 	"relay/internal/settings"
+ )
+ 
+-const Version = "0.4.3"
++const Version = "0.4.4"
+ 
+ // UltraWarning is shown before Ultra-Coding is switched on.
+ const UltraWarning = "Ultra-Coding sends one task to several models at once and the leader reads all of their answers. " +
+--- a/relay/internal/server/ultra.go
++++ b/relay/internal/server/ultra.go
+@@ -274,12 +274,19 @@
+ 	}
+ 	path := filepath.Join(workspace, "PLAN.md")
+ 	var mu sync.Mutex
+-	content := "# UltraCode execution plan\n\n" +
+-		"## User task\n\n" + strings.TrimSpace(task) + "\n\n" +
+-		"## Leader plan\n\n" +
+-		"_The leader will write the task breakdown here before delegating._\n\n" +
+-		"## Execution log\n\n" +
+-		"- Team run started; awaiting leader plan and delegation\n"
++	// Keep the project plan durable across requests. A new task gets its own section;
++	// existing plans and earlier execution logs are never overwritten.
++	content := "# UltraCode project plan\\n\\n" +
++		"## Task: " + strings.TrimSpace(task) + "\\n\\n" +
++		"### Leader plan\\n\\n" +
++		"_The leader records only the plan or changes needed for this task._\\n\\n" +
++		"### Execution log\\n\\n" +
++		"- Team run started; awaiting leader plan and delegation\\n"
++	if existing, err := os.ReadFile(path); err == nil {
++		content = strings.TrimRight(string(existing), "\\n") + "\\n\\n---\\n\\n" + content
++	} else if !errors.Is(err, os.ErrNotExist) {
++		return nil, fmt.Errorf("cannot read existing PLAN.md: %w", err)
++	}
+ 	write := func(line string) {
+ 		mu.Lock()
+ 		defer mu.Unlock()
+@@ -287,11 +294,11 @@
+ 		if err != nil {
+ 			return
+ 		}
+-		updated := string(current) + "\n- " + strings.TrimSpace(line) + "\n"
++		updated := strings.TrimRight(string(current), "\\n") + "\\n- " + strings.TrimSpace(line) + "\\n"
+ 		_ = os.WriteFile(path, []byte(updated), 0600)
+ 	}
+ 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+-		return nil, fmt.Errorf("cannot create PLAN.md: %w", err)
++		return nil, fmt.Errorf("cannot update PLAN.md: %w", err)
+ 	}
+ 	return write, nil
+ }
+@@ -315,12 +322,22 @@
+ 		teamNotice(out, "Choose the models of the team first: type /team.")
+ 		return
+ 	}
++	planPath := filepath.Join(sess.Workspace, "PLAN.md")
++	existingPlan, readPlanErr := os.ReadFile(planPath)
++	planExisted := readPlanErr == nil
++	planHasTask := planExisted && strings.Contains(string(existingPlan), "## Task: "+strings.TrimSpace(task)+"\n")
+ 	planWrite, planErr := ultraPlan(sess, task)
+ 	if planErr != nil {
+-		out.send(proto.Event{Type: "error", Kind: "team", Text: "UltraCode could not create PLAN.md: " + planErr.Error()})
++		out.send(proto.Event{Type: "error", Kind: "team", Text: "UltraCode could not update PLAN.md: " + planErr.Error()})
+ 		return
+ 	}
+-	out.send(proto.Event{Type: "team_activity", Kind: "plan", Text: "Created PLAN.md in " + sess.Workspace + " and recorded the user's task."})
++	planAction := "Created PLAN.md"
++	if planHasTask {
++		planAction = "Resumed the existing task section in PLAN.md"
++	} else if planExisted {
++		planAction = "Reused existing PLAN.md and added a separate section for this task"
++	}
++	out.send(proto.Event{Type: "team_activity", Kind: "plan", Text: planAction + " in " + sess.Workspace + "."})
+ 	lim := s.ultraLimits()
+ 	tm := ultra.NewTeam(leader, team, lim, s.teamCaller())
+ 	tm.MemberPrompt = s.promptFile("ultra-member.md", ultra.DefaultMemberPrompt)
+@@ -332,10 +349,18 @@
+ 	tm.Emit = nil
+ 	// Ultra-Coding is quiet while the team works. Keep only interaction events that require
+ 	// the user's attention; all model narration, plans, tool chatter and intermediate text stay internal.
++	showThoughts := s.set.Get().ShowThoughts
+ 	leaderEmit := func(ev proto.Event) {
+ 		switch ev.Type {
+ 		case "approval", "auth":
+ 			out.send(ev)
++		case "thinking":
++			// Reasoning is a separate event, never part of the answer. Respect the
++			// user's global thoughts setting while keeping team activity visible.
++			if showThoughts {
++				ev.Model = leader
++				out.send(ev)
++			}
+ 		case "tool_call":
+ 			if ev.Tool == "team_delegate" || ev.Tool == "team_delegate_parallel" {
+ 				var payload struct {
+@@ -382,7 +407,7 @@
+ 	defer cancel()
+ 	approve := func(c context.Context, ev proto.Event) string { return s.waitApproval(c, out, ev) }
+ 	messageStart := len(sess.Messages)
+-	runErr := s.agent.Run(runCtx, sess, task, false, leaderEmit, approve)
++	runErr := s.agent.Run(runCtx, sess, task, showThoughts, leaderEmit, approve)
+ 
+ 	status, reportText := tm.Report(ctx.Err() != nil || errors.Is(runErr, context.Canceled))
+ 	usage := tm.Usage()
+--- a/relay/internal/server/ultra_test.go
++++ b/relay/internal/server/ultra_test.go
+@@ -195,4 +195,33 @@
+ 			t.Errorf("PLAN.md does not contain %q: %s", want, text)
+ 		}
+ 	}
+-}
++
++	// A later request must append a new task section, not erase the old plan.
++	_, err = ultraPlan(sess, "Add a health-check endpoint")
++	if err != nil {
++		t.Fatal(err)
++	}
++	b, err = os.ReadFile(planPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	text = string(b)
++	for _, want := range []string{"Build a Telegram bot", "Design the architecture", "TASK assigned to model-a", "Add a health-check endpoint"} {
++		if !strings.Contains(text, want) {
++			t.Errorf("updating PLAN.md lost %q: %s", want, text)
++		}
++	}
++
++	// Retrying the same task resumes its section instead of creating a duplicate.
++	_, err = ultraPlan(sess, "Add a health-check endpoint")
++	if err != nil {
++		t.Fatal(err)
++	}
++	b, err = os.ReadFile(planPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if got := strings.Count(string(b), "## Task: Add a health-check endpoint"); got != 1 {
++		t.Errorf("same task should have one PLAN section, got %d", got)
++	}
++}
+--- a/relay/internal/ultra/prompts.go
++++ b/relay/internal/ultra/prompts.go
+@@ -48,7 +48,7 @@
+ 
+ ## Mandatory Ultra-Coding execution contract
+ The user is addressing the whole team whenever they address you directly, mention your model, or say "you". Do not interpret direct address as a request for solo execution.
+-You are strictly a planner, reviewer and integrator. Write the execution plan to PLAN.md in the workspace before delegating. Delegate substantive work to the selected members and wait for their responses. Never take over a member's role or replace a failed/missing response with your own work. Any member failure, timeout, empty response or unavailable result ends the entire request immediately. Do not continue with fewer members. Do not expose intermediate plans, technical narration, tool chatter or member transcripts to the user. Produce only one final, integrated answer after successful completion and review. If the team did not complete its work, return a concise failure report, not a substitute solution.`
++You are strictly a planner, reviewer and integrator. Read PLAN.md before planning. If it already contains this task or an applicable plan, reuse it and record only necessary updates; otherwise append a new clearly separated task section without deleting previous content. Do not recreate or overwrite the whole file. Delegate substantive work to the selected members and wait for their responses. Never take over a member's role or replace a failed/missing response with your own work. Any member failure, timeout, empty response or unavailable result ends the entire request immediately. Do not continue with fewer members. Do not expose intermediate plans, technical narration, tool chatter or member transcripts to the user. Produce only one final, integrated answer after successful completion and review. If the team did not complete its work, return a concise failure report, not a substitute solution.`
+ 
+ const MemberGuardrails = `
+ 

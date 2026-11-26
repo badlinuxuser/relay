@@ -1,0 +1,34 @@
+diff -ruN '--exclude=.git' orig/relay/internal/proto/proto.go relay/internal/proto/proto.go
+--- orig/relay/internal/proto/proto.go	2026-11-26 18:05:30.000000000 +0000
++++ relay/internal/proto/proto.go	2026-11-26 18:19:01.536654221 +0000
+@@ -70,6 +70,7 @@
+ 	Agent     bool               `json:"agent"`
+ 	Workspace string             `json:"workspace"`
+ 	Updated   time.Time          `json:"updated"`
++	Team      []string           `json:"team,omitempty"`
+ 	Messages  []provider.Message `json:"messages,omitempty"`
+ 	// Spent in this session.
+ 	TokensIn  int     `json:"tokens_in"`
+diff -ruN '--exclude=.git' orig/relay/internal/server/server.go relay/internal/server/server.go
+--- orig/relay/internal/server/server.go	2026-11-26 18:03:32.000000000 +0000
++++ relay/internal/server/server.go	2026-11-26 18:19:04.408359315 +0000
+@@ -327,6 +327,7 @@
+ 		ID: sess.ID, Title: sess.Title, Mode: sess.Mode, Model: sess.Model,
+ 		Preset: sess.Preset, Agent: sess.Agent, Workspace: sess.Workspace, Updated: sess.Updated,
+ 		TokensIn: sess.TokensIn, TokensOut: sess.TokensOut, Cost: sess.Cost, Context: sess.LastIn,
++		Team: sess.Team,
+ 	}
+ 	if withMessages {
+ 		si.Messages = sess.Messages
+diff -ruN '--exclude=.git' orig/relay/internal/tui/buttons.go relay/internal/tui/buttons.go
+--- orig/relay/internal/tui/buttons.go	2026-11-26 18:03:32.000000000 +0000
++++ relay/internal/tui/buttons.go	2026-11-26 18:18:58.370792391 +0000
+@@ -1,8 +1,6 @@
+ package tui
+ 
+ import (
+-	"github.com/charmbracelet/lipgloss"
+-
+ 	tea "github.com/charmbracelet/bubbletea"
+ 
+ 	"relay/internal/proto"

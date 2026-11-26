@@ -27,17 +27,19 @@ const (
 	eThought
 	eNotice
 	eError
+	eTeamActivity
 )
 
 type entry struct {
-	kind   entryKind
-	text   string
-	model  string
-	tool   string
-	result string
-	isErr  bool
-	hidden bool // a tool call made while the agent builds something: not shown (see build.go)
-	team   bool // made in Ultra-Coding: the heading says which model thought or acted
+	kind     entryKind
+	text     string
+	model    string
+	tool     string
+	result   string
+	isErr    bool
+	hidden   bool   // a tool call made while the agent builds something: not shown (see build.go)
+	team     bool   // made in Ultra-Coding: the heading says which model thought or acted
+	activity string // typed UltraCode activity: plan, task, call, result, review, failed
 }
 
 type model struct {
@@ -101,8 +103,6 @@ type model struct {
 
 	transFrom  string // предыдущий режим во время анимации смены ("" = нет)
 	transStart int    // кадр, на котором началась анимация
-	boomStart  int    // the frame where the BOOM effect began (Ultra-Coding switched on or off); 0 = none
-	boomOn     bool   // true: switched on (the burst flies out), false: switched off (it flies in)
 
 	uflow       *ultraFlow // the buttons that choose the Ultra-Coding team, while they are open
 	btnSel      int        // the button under the answer that the arrow keys have chosen: 0 none, 1 Writing the tools or skills, 2 ULTRA-CODE
@@ -291,12 +291,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case sessionMsg:
 		m.sess = msg.sess
-		if (msg.sess.Mode == "ultra") != (m.mode == "ultra") { // Ultra-Coding was switched on or off: BOOM
-			if m.mode != "" {
-				m.transFrom, m.transStart = m.mode, m.frame
-				m.boomStart, m.boomOn = m.frame+1, msg.sess.Mode == "ultra"
-				m.mc.react("joy", 3*time.Second, "Ultra-Coding")
-			}
+		if (msg.sess.Mode == "ultra") != (m.mode == "ultra") && m.mode != "" {
+			// Keep only the smooth colour blend between the previous and new themes.
+			m.transFrom, m.transStart = m.mode, m.frame
 		}
 		m.mode = msg.sess.Mode
 		if msg.reset {
@@ -601,6 +598,10 @@ func (m *model) handleEvent(ev proto.Event) {
 		m.queue(ev.Type == "thinking", ev.Text)
 		return
 
+	case "team_activity":
+		m.entries = append(m.entries, entry{kind: eTeamActivity, activity: ev.Kind, model: ev.Model, text: ev.Text})
+		m.scroll = 0
+
 	case "notice":
 		m.addNotice(ev.Text)
 		switch ev.Kind {
@@ -684,10 +685,21 @@ func (m *model) addError(text string) {
 	m.entries = append(m.entries, entry{kind: eError, text: text})
 }
 
+func displayModeName(mode string) string {
+	if mode == "ultra" {
+		return "ultracode"
+	}
+	return mode
+}
+
 func (m model) modeNames() []string {
 	if m.status != nil && len(m.status.Modes) > 0 {
 		var out []string
 		for _, md := range m.status.Modes {
+			// Ultra is entered only through its confirmation/team-selection flow.
+			if md.Name == "ultra" {
+				continue
+			}
 			out = append(out, md.Name)
 		}
 		return out
@@ -700,7 +712,9 @@ func (m *model) setMode(mode string) tea.Cmd {
 		m.transFrom, m.transStart = m.mode, m.frame
 	}
 	m.mode = mode
-	m.mc.react("joy", 1500*time.Millisecond, "")
+	if mode != "ultra" {
+		m.mc.react("joy", 1500*time.Millisecond, "")
+	}
 	if m.cl == nil || m.sess == nil {
 		return nil
 	}

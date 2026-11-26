@@ -3,6 +3,7 @@ package ultra
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -36,14 +37,25 @@ func (t *Team) DelegateMany(ctx context.Context, list []Task) []Outcome {
 	}
 	sem := make(chan struct{}, par)
 	var wg sync.WaitGroup
+	groupCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var failOnce sync.Once
 	for i, tk := range list {
 		wg.Add(1)
 		go func(i int, tk Task) {
 			defer wg.Done()
-			sem <- struct{}{}
+			select {
+			case sem <- struct{}{}:
+			case <-groupCtx.Done():
+				out[i] = Outcome{Member: tk.Member, Err: groupCtx.Err()}
+				return
+			}
 			defer func() { <-sem }()
-			text, err := t.Delegate(ctx, tk.Member, tk.Role, tk.Task, tk.Context)
+			text, err := t.Delegate(groupCtx, tk.Member, tk.Role, tk.Task, tk.Context)
 			out[i] = Outcome{Member: tk.Member, Text: text, Err: err}
+			if err != nil && !errors.Is(err, context.Canceled) {
+				failOnce.Do(cancel)
+			}
 		}(i, tk)
 	}
 	wg.Wait()
@@ -63,8 +75,8 @@ func (x *rosterTool) Spec() provider.ToolSpec {
 		Description: "Show your team: the members with their numbers, roles and state, and how much of the team budget is used.",
 		Schema:      json.RawMessage(`{"type":"object","properties":{}}`)}
 }
-func (x *rosterTool) NeedsApproval() bool                  { return false }
-func (x *rosterTool) Describe(_ json.RawMessage) string    { return "Show the team" }
+func (x *rosterTool) NeedsApproval() bool               { return false }
+func (x *rosterTool) Describe(_ json.RawMessage) string { return "Show the team" }
 func (x *rosterTool) Run(_ context.Context, _ json.RawMessage) (string, error) {
 	return x.t.Roster(), nil
 }
@@ -73,7 +85,7 @@ type delegateTool struct{ t *Team }
 
 func (x *delegateTool) Spec() provider.ToolSpec {
 	return provider.ToolSpec{Name: "team_delegate",
-		Description: "Give one task to one member of your team and get its answer. The member cannot use tools or see the conversation: put everything it needs in task and context.",
+		Description: "Give one task to one member and wait for its answer. The member cannot use tools or see the conversation: put everything it needs in task and context. If the member fails, returns no usable answer, or responds with the `UNABLE:` marker, the entire Ultra-Coding request stops; do not replace it or reassign its work.",
 		Schema: json.RawMessage(`{"type":"object","properties":{
 "member":{"type":"string","description":"The id of the member or its number from team_roster"},
 "role":{"type":"string","description":"What the member should be for this task, for example code review or tests (optional)"},
@@ -82,6 +94,7 @@ func (x *delegateTool) Spec() provider.ToolSpec {
 "required":["member","task"]}`)}
 }
 func (x *delegateTool) NeedsApproval() bool { return false }
+func (x *delegateTool) AbortOnError() bool  { return true }
 func (x *delegateTool) Describe(args json.RawMessage) string {
 	var a Task
 	_ = json.Unmarshal(args, &a)
@@ -99,11 +112,12 @@ type parallelTool struct{ t *Team }
 
 func (x *parallelTool) Spec() provider.ToolSpec {
 	return provider.ToolSpec{Name: "team_delegate_parallel",
-		Description: "Give independent tasks to several members at the same time and get all the answers. Use it when the parts do not depend on each other.",
+		Description: "Give independent tasks to several members at the same time and wait for all answers. If any member fails, returns no usable answer, or responds with the `UNABLE:` marker, cancel the remaining calls and stop the entire Ultra-Coding request; do not continue with fewer members.",
 		Schema: json.RawMessage(`{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{
 "member":{"type":"string"},"role":{"type":"string"},"task":{"type":"string"},"context":{"type":"string"}},"required":["member","task"]}}},"required":["tasks"]}`)}
 }
 func (x *parallelTool) NeedsApproval() bool { return false }
+func (x *parallelTool) AbortOnError() bool  { return true }
 func (x *parallelTool) Describe(args json.RawMessage) string {
 	var a struct{ Tasks []Task }
 	_ = json.Unmarshal(args, &a)
@@ -128,12 +142,16 @@ func (x *parallelTool) Run(ctx context.Context, args json.RawMessage) (string, e
 	}
 	var b strings.Builder
 	for i, o := range x.t.DelegateMany(ctx, a.Tasks) {
-		fmt.Fprintf(&b, "### %d. %s\n", i+1, o.Member)
 		if o.Err != nil {
-			fmt.Fprintf(&b, "ERROR: %v\n\n", o.Err)
-			continue
+			if errors.Is(o.Err, context.Canceled) && ctx.Err() == nil {
+				continue // another member failed; this call was cancelled as part of fail-fast shutdown
+			}
+			return "", fmt.Errorf("Ultra-Coding stopped: %w", o.Err)
 		}
-		b.WriteString(o.Text + "\n\n")
+		fmt.Fprintf(&b, "### %d. %s\n%s\n\n", i+1, o.Member, o.Text)
+	}
+	if strings.TrimSpace(b.String()) == "" {
+		return "", fmt.Errorf("Ultra-Coding stopped: no team member returned a usable answer")
 	}
 	return strings.TrimSpace(b.String()), nil
 }

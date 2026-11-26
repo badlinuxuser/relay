@@ -86,22 +86,35 @@ func TestTokenAndSpendBudgets(t *testing.T) {
 	}
 }
 
-func TestFailingMemberGoesDownAndTheLeaderIsTold(t *testing.T) {
-	bad := func(ctx context.Context, id, s, u string) (CallResult, error) { return CallResult{}, errors.New("boom") }
+func TestFailingMemberStopsAndIsMarkedDownImmediately(t *testing.T) {
+	bad := func(ctx context.Context, id, s, u string) (CallResult, error) {
+		return CallResult{}, errors.New("boom")
+	}
 	tm := NewTeam("leader", oneMember(), DefaultLimits(), bad)
-	for i := 0; i < 2; i++ {
-		if _, err := tm.Delegate(context.Background(), "a/one", "", fmt.Sprint("task ", i), ""); err == nil || !strings.Contains(err.Error(), "failed") {
-			t.Fatalf("a failure must come back as an error: %v", err)
-		}
+	if _, err := tm.Delegate(context.Background(), "a/one", "", "task", ""); err == nil || !strings.Contains(err.Error(), "whole Ultra-Coding request must stop") {
+		t.Fatalf("a failure must stop the request: %v", err)
 	}
 	if _, err := tm.Delegate(context.Background(), "a/one", "", "again", ""); err == nil || !strings.Contains(err.Error(), "not available") {
-		t.Errorf("a member that failed twice is down: %v", err)
+		t.Errorf("a failed member is immediately unavailable: %v", err)
 	}
-	if !strings.Contains(tm.Roster(), "down") {
+	if !strings.Contains(tm.Roster(), "failed") {
 		t.Error("the roster shows the member is down")
 	}
 	if u := tm.Usage(); u.Failed != 1 {
 		t.Errorf("failed = %d", u.Failed)
+	}
+}
+
+func TestUnableMarkerStopsTheWholeTeam(t *testing.T) {
+	unable := func(ctx context.Context, id, system, user string) (CallResult, error) {
+		return CallResult{Text: "UNABLE: required source code was not provided"}, nil
+	}
+	tm := NewTeam("leader", oneMember(), DefaultLimits(), unable)
+	if _, err := tm.Delegate(context.Background(), "a/one", "review", "review code", ""); err == nil || !strings.Contains(err.Error(), "could not complete") {
+		t.Fatalf("an explicit inability response must stop the team: %v", err)
+	}
+	if tm.Usage().Failed != 1 {
+		t.Fatalf("the unavailable member must be recorded as failed: %+v", tm.Usage())
 	}
 }
 
@@ -165,6 +178,29 @@ func TestParallelDelegationIsBounded(t *testing.T) {
 	}
 }
 
+func TestParallelDelegationCancelsOtherMembersAfterOneFailure(t *testing.T) {
+	call := func(ctx context.Context, id, system, user string) (CallResult, error) {
+		if id == "a/one" {
+			return CallResult{}, errors.New("member unavailable")
+		}
+		<-ctx.Done()
+		return CallResult{}, ctx.Err()
+	}
+	lim := DefaultLimits()
+	lim.MaxParallel = 2
+	tm := NewTeam("leader", oneMember(), lim, call)
+	got := tm.DelegateMany(context.Background(), []Task{
+		{Member: "a/one", Task: "first"},
+		{Member: "b/two", Task: "second"},
+	})
+	if len(got) != 2 || got[0].Err == nil || !errors.Is(got[1].Err, context.Canceled) {
+		t.Fatalf("one failure must cancel its sibling: %+v", got)
+	}
+	if u := tm.Usage(); u.Failed != 1 {
+		t.Errorf("only the failed member is counted as failed: %+v", u)
+	}
+}
+
 func TestCancellationStopsTheCall(t *testing.T) {
 	block := func(ctx context.Context, id, s, u string) (CallResult, error) {
 		<-ctx.Done()
@@ -218,6 +254,11 @@ func TestLeaderToolsAndPrompts(t *testing.T) {
 	names := map[string]bool{}
 	for _, tl := range tm.Tools() {
 		names[tl.Spec().Name] = true
+		if tl.Spec().Name == "team_delegate" || tl.Spec().Name == "team_delegate_parallel" {
+			if abort, ok := tl.(interface{ AbortOnError() bool }); !ok || !abort.AbortOnError() {
+				t.Errorf("%s must abort the whole agent request on error", tl.Spec().Name)
+			}
+		}
 		if tl.NeedsApproval() {
 			t.Errorf("%s: members were approved one by one, the tools need no approval", tl.Spec().Name)
 		}
@@ -234,12 +275,23 @@ func TestLeaderToolsAndPrompts(t *testing.T) {
 	if !strings.Contains(p, "a/one") || strings.Contains(p, "{{") {
 		t.Errorf("leader prompt not filled in: %q", p)
 	}
-	if mp := renderMemberPrompt("", "a/one", "testing"); !strings.Contains(mp, "a/one") || !strings.Contains(mp, "testing") || strings.Contains(mp, "{{") {
+	for _, want := range []string{"planner, reviewer and integrator", "Any member failure", "Do not expose intermediate plans", "Do not continue with fewer members"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("mandatory leader guardrail missing %q", want)
+		}
+	}
+	if mp := renderMemberPrompt("", "a/one", "testing"); !strings.Contains(mp, "a/one") || !strings.Contains(mp, "testing") || !strings.Contains(mp, "UNABLE:") || strings.Contains(mp, "{{") {
 		t.Errorf("member prompt: %q", mp)
+	}
+	if custom := LeaderPrompt("custom prompt", tm); !strings.Contains(custom, "custom prompt") || !strings.Contains(custom, "Do not continue with fewer members") {
+		t.Errorf("mandatory guardrails must follow custom prompt files: %q", custom)
+	}
+	if custom := renderMemberPrompt("custom member prompt", "a/one", "testing"); !strings.Contains(custom, "custom member prompt") || !strings.Contains(custom, "UNABLE:") {
+		t.Errorf("mandatory member protocol must follow custom prompt files: %q", custom)
 	}
 }
 
-func TestParallelToolFormatsErrors(t *testing.T) {
+func TestParallelToolStopsOnMemberError(t *testing.T) {
 	tm := NewTeam("leader", oneMember(), DefaultLimits(), okCaller(1, 1))
 	var par interface {
 		Run(context.Context, json.RawMessage) (string, error)
@@ -250,8 +302,8 @@ func TestParallelToolFormatsErrors(t *testing.T) {
 		}
 	}
 	out, err := par.Run(context.Background(), json.RawMessage(`{"tasks":[{"member":"a/one","task":"x"},{"member":"zzz","task":"y"}]}`))
-	if err != nil || !strings.Contains(out, "answer of a/one") || !strings.Contains(out, "ERROR") {
-		t.Errorf("out = %q err = %v", out, err)
+	if err == nil || !strings.Contains(err.Error(), "Ultra-Coding stopped") || out != "" {
+		t.Errorf("a parallel member failure must fail the whole tool: out=%q err=%v", out, err)
 	}
 	if _, err := par.Run(context.Background(), json.RawMessage(`{"tasks":[]}`)); err == nil {
 		t.Error("empty task list")
@@ -261,16 +313,16 @@ func TestParallelToolFormatsErrors(t *testing.T) {
 func TestTheLeaderIsRemindedToUseTheTeam(t *testing.T) {
 	tm := NewTeam("leader", oneMember(), DefaultLimits(), okCaller(1, 1))
 	first := tm.Nudge()
-	if first == "" || !strings.Contains(first, "team_delegate") || !strings.Contains(first, "2 models") {
+	if first == "" || !strings.Contains(first, "team_delegate") || !strings.Contains(first, "2 team members") {
 		t.Fatalf("the first reminder: %q", first)
 	}
-	if second := tm.Nudge(); second == "" || second == first || !strings.Contains(second, "at least one member") {
+	if second := tm.Nudge(); second == "" || second == first || !strings.Contains(second, "Do not perform the task alone") {
 		t.Errorf("the second reminder is stronger: %q", second)
 	}
 	if third := tm.Nudge(); third != "" {
 		t.Errorf("a leader is reminded twice, not forever: %q", third)
 	}
-	if st, text := tm.Report(false); st != "Partially completed" || !strings.Contains(text, "did not give the team any work") {
+	if st, text := tm.Report(false); st != "Partially completed" || !strings.Contains(text, "did not delegate the task") {
 		t.Errorf("a team that did nothing is not a completed one: %q %q", st, text)
 	}
 
@@ -289,7 +341,7 @@ func TestTheLeaderIsRemindedToUseTheTeam(t *testing.T) {
 	}
 }
 
-func TestMemberAnswersAreShownWithTheModelName(t *testing.T) {
+func TestMemberAnswersStayInternal(t *testing.T) {
 	tm := NewTeam("leader", oneMember(), DefaultLimits(), okCaller(1, 1))
 	var lines []string
 	tm.Emit = func(ev proto.Event) { lines = append(lines, ev.Text) }
@@ -297,9 +349,36 @@ func TestMemberAnswersAreShownWithTheModelName(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := strings.Join(lines, "\n")
-	for _, want := range []string{"Working: a/one", "Answer of a/one", "answer of a/one"} {
-		if !strings.Contains(all, want) {
-			t.Errorf("missing %q in:\n%s", want, all)
+	if all != "" {
+		t.Errorf("member answer and coordination must stay internal, got: %q", all)
+	}
+}
+
+func TestLeaderPromptTreatsDirectAddressAsTeamRequest(t *testing.T) {
+	team := NewTeam("leader", oneMember(), DefaultLimits(), okCaller(1, 1))
+	prompt := LeaderPrompt(DefaultLeaderPrompt, team)
+	for _, phrase := range []string{
+		"Treat every user message in this mode as a request to the whole selected team",
+		"the Team Leader acting on behalf of the team",
+		"direct address to you is an address to the team",
+	} {
+		if !strings.Contains(prompt, phrase) {
+			t.Errorf("leader prompt is missing direct-address rule %q", phrase)
 		}
+	}
+}
+
+func TestReportIncludesMemberFailureReason(t *testing.T) {
+	m := Member{Candidate: Candidate{ID: "model-b"}}
+	tm := NewTeam("leader", []Member{m}, DefaultLimits(), func(context.Context, string, string, string) (CallResult, error) {
+		return CallResult{}, errors.New("provider rate limit exceeded")
+	})
+	_, err := tm.Delegate(context.Background(), "model-b", "review", "Review this", "")
+	if err == nil {
+		t.Fatal("expected member failure")
+	}
+	_, report := tm.Report(false)
+	if !strings.Contains(report, "provider rate limit exceeded") {
+		t.Fatalf("report should expose the reason: %s", report)
 	}
 }

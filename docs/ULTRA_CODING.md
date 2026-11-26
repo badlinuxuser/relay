@@ -1,15 +1,15 @@
-# Ultra-Coding (Relay 0.4.0)
+# Ultra-Coding (Relay 0.4.1)
 
 A team of models, one mission. The model you chose leads; other models help; **you** choose them, with buttons; the budget is shared.
 
-## Switch on
+## Switch on\n\nThe command name is `ultracode`; the internal session/API mode remains `ultra` for compatibility.
 
-Three ways that do the same: `/mode ultra`, the **ULTRA-CODE** button under an answer of the ordinary chat, and `/team` (to choose the team again while the mode is on). Every step is a list of buttons, like `/models`: `↑` `↓` `enter`, or click a row. `esc` in any list stops the flow and nothing is changed.
+Three ways that do the same: `/mode ultracode`, the **ULTRA-CODE** button under an answer of the ordinary chat, and `/team` (to choose the team again while the mode is on). Every step is a list of buttons, like `/models`: `↑` `↓` `enter`, or click a row. `esc` in any list stops the flow and nothing is changed.
 
 1. **The warning** about tokens and money: buttons **Agree** and **Cancel**. If the agent is off it is switched on when the team is ready.
 2. **How many models help the leader**: buttons from 2 to 8. The leader is not counted: 2 means the leader and 2 more models. The list ends at the number that your usable models can fill.
 3. **Each model**: one list per place in the team, with the provider and the cost (free = runs on this computer, paid = a price is known, price unknown). The leader and the models already chosen are not offered. Relay does not rank or suggest anything.
-4. **BOOM.** The mode switches on with a burst of rainbow particles in the colours of the mode name (flying in when you switch it off). No animation with `RELAY_REDUCED_MOTION=1` or `NO_MOTION=1`.
+4. **Colour transition.** The previous theme smoothly blends into the stable Ultra palette. There is no burst, mascot reaction, or continuously shifting Ultra background.
 5. You say what to do. Every message in this mode is a task for the team.
 
 The backend is asked once, at the end, and checks it all: the agent, the confirmation, the number of members (2 to `max_team`, the leader not counted), that every model exists, can be used now, is not the leader and is not chosen twice. The team is saved with the session.
@@ -20,17 +20,25 @@ The backend is asked once, at the end, and checks it all: the agent, the confirm
 
 ## The leader must use the team
 
-If the leader is about to give its final answer without having given any work to a member, Relay sends it back with an internal reminder (at most twice; a line in the feed says so). If it still does not use the team, the result is "Partially completed: the leader did not give the team any work". The default leader prompt asks for it, with ideas for work to give (an independent solution to compare, a review, tests, a second opinion).
+If the leader is about to give its final answer without having delegated work, Relay sends it back with an internal reminder (at most twice). If it still does not use the team, the request stops; the leader is not allowed to complete it alone.
 
-## Who did what
+## Team activity and PLAN.md
 
-In this mode every thought and every action of the leader in the feed says which model it is (`thinking · model`, `⚙ tool · model`). What members do is shown by `Working: model · task` and `Answer of model: preview` lines. Members' tokens and cost are part of the session totals.
+The terminal shows a compact, colour-coded activity feed: PLAN (leader planning), TASK (assignment), CALL (member call), RESULT (member response), REVIEW (leader verification), and FAILED (member/provider failure). These are execution events, not model thoughts. Private reasoning, raw tool arguments and member transcripts remain hidden. The user sees necessary approval/authentication prompts, the typed activity feed, one final integrated answer, or a failure notice with the member-specific reason when available.
+
+At the start of a task Relay creates PLAN.md in the session workspace root. The leader is instructed to write the milestone plan there before delegating; Relay appends assignment, call, result, review and final status events as the run proceeds. Existing file contents written by the leader are preserved when Relay appends activity. Members' tokens and cost are included in session totals.
+
+## Managing the team
+
+`/agents` is available only while UltraCode is active. It opens the team selector and replaces the selected member roster; the leader remains the session's primary model. `/agents list` displays the current member IDs. Team changes are refused while a request is running. `/team` remains a compatibility alias.
 
 ## One task
 
-The leader (the model you chose, or the first of the `hard` chain with `auto`) plans, gives tasks with `team_delegate` (one member) or `team_delegate_parallel` (up to 8 at once), naming a role for each task; reads and compares the answers; asks for corrections; writes files and runs commands itself (every action asks you as usual); and gives the final answer. Progress lines: Planning tasks, Working, Reviewing results, Requesting revision, Completed, Partially completed, Stopped. The last line has what the team used.
+The user's wording does not change the team contract: even if the user says "you", addresses the leader by its model name, or asks "can you do this?", the request is for the entire selected team. The leader must delegate substantive work rather than interpreting direct address as permission to work alone.
 
-A member receives one task and the context the leader wrote (cut to a limit), and answers in text. It has no tools, does not see the conversation, cannot change the team or give tasks to others. The leader cannot give a task to itself. A member that fails twice, or hits a rate limit or a billing or key error, goes down; the leader is told and finishes the work.
+The leader (the model you chose, or the first of the `hard` chain with `auto`) is strictly the planner, reviewer and integrator. It assigns substantive work with `team_delegate` or `team_delegate_parallel`, waits for responses, checks them, resolves contradictions and assembles one final answer. It must not take over a member's assigned role or recreate a missing deliverable.
+
+A member receives one task and the context the leader wrote (cut to a limit), and answers in text. If it cannot complete the task, it must start its response with `UNABLE:`. It has no tools, does not see the conversation, cannot change the team or give tasks to others. The leader cannot give a task to itself. If any member fails, times out, returns an empty answer or is unavailable, the entire request stops immediately. Parallel calls are cancelled where possible. The leader must not replace the failed member, reassign its work, or continue with a smaller team.
 
 ## Limits (`[ultra]` in config.toml)
 
@@ -43,7 +51,7 @@ A member receives one task and the context the leader wrote (cut to a limit), an
 | `budget_usd` | 5 | spending of the team; 0 = none; only models with a price count |
 | `timeout_minutes` | 20 | the whole request |
 
-When a limit is reached the leader is told and finishes alone; the result is "Partially completed". `esc` stops outstanding calls. Cost counts only models with `price_in` / `price_out` in `config.toml`; for others the token limit is the control.
+When a team limit is reached, the request stops without solo fallback and is reported as partially completed. `esc` stops outstanding calls. Cost counts only models with `price_in` / `price_out` in `config.toml`; for others the token limit is the control.
 
 ## Files you can edit
 
@@ -52,3 +60,10 @@ When a limit is reached the leader is told and finishes alone; the result is "Pa
 ## Not included
 
 Members with tools, members approving their own actions, recursive delegation, automatic choice or ranking of models, spending beyond the budget.
+
+
+## Thoughts and persistent plans
+
+The Team Leader's reasoning is streamed as a separate, dimmed `thinking` block only when the global **Show thoughts** setting is enabled (`/thoughts on` or `/thoughts off`). Disabling thoughts does not hide PLAN, TASK, CALL, RESULT, REVIEW or FAILED activity events.
+
+`PLAN.md` is persistent for the whole workspace. Relay creates it on the first UltraCode run and preserves it on later runs. Each new task gets its own section; retries and continuations should update the relevant section rather than duplicating it. The leader is instructed to read the existing plan before planning.

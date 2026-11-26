@@ -1,14 +1,13 @@
 package tui
 
 import (
-	"math"
 	"os"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Ultra-Coding is drawn with the maximum sprites; its own colours are animated in themeFor.
+// Ultra-Coding keeps the maximum sprite set and uses the three non-maximum mode colours.
 func spriteKey(mode string) string {
 	if mode == "ultra" {
 		return "maximum"
@@ -26,15 +25,29 @@ func reducedMotion() bool {
 	return false
 }
 
-// ultraTheme: the whole spectrum runs through the accent, faster than in maximum, and the light
-// pulses. With reduced motion the colours stand still.
-func ultraTheme(t int) theme {
+// ultraTheme cycles smoothly through the ordinary mode accents: green -> purple -> red -> green.
+// The background remains stable; only the accent colours move. Reduced-motion users get green.
+func ultraTheme(frame int) theme {
+	accent := ultraPaletteColor(frame)
+	soft := mixHex("#0E0B14", accent, 0.48)
+	return withCard(theme{name: "ultra", accent: accent, soft: soft, bg: "#0E0B14"})
+}
+
+var ultraPalette = []string{"#67DD5D", "#A07CFF", "#FF4D6A", "#67DD5D"}
+
+func ultraPaletteColor(frame int) string {
 	if reducedMotion() {
-		return withCard(theme{name: "ultra", accent: "#C77DFF", soft: "#6B4FA0", bg: "#0E0B14"})
+		return ultraPalette[0]
 	}
-	h := math.Mod(float64(t)*0.03, 1)
-	pulse := 0.88 + 0.12*math.Sin(float64(t)*0.2)
-	return withCard(theme{name: "ultra", accent: hsvToHex(h, 0.7, pulse), soft: hsvToHex(h+0.33, 0.5, 0.62), bg: "#0E0B14"})
+	const framesPerSegment = 80
+	const cycle = framesPerSegment * 3
+	pos := frame % cycle
+	if pos < 0 {
+		pos += cycle
+	}
+	segment := pos / framesPerSegment
+	p := float64(pos%framesPerSegment) / framesPerSegment
+	return mixHex(ultraPalette[segment], ultraPalette[segment+1], p)
 }
 
 // spectrumText paints each letter in another colour of the spectrum.
@@ -59,7 +72,18 @@ func spectrumTextU(s string, frame int, speed float64, bold, underline bool) str
 	return b.String()
 }
 
-// ultraLabel is the mode name in the header: the spectrum, moving slowly.
+// ultraLabel uses the same green -> purple -> red palette as the Ultra theme.
 func (m model) ultraLabel() string {
-	return spectrumText("ultra-coding", m.frame, 0.02, true)
+	const label = "ultracode"
+	var b strings.Builder
+	runes := []rune(label)
+	for i, r := range runes {
+		position := 0
+		if len(runes) > 1 {
+			position = i * 239 / (len(runes) - 1)
+		}
+		color := ultraPaletteColor(position)
+		b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Bold(true).Render(string(r)))
+	}
+	return b.String()
 }

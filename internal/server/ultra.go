@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"relay/internal/config"
@@ -134,7 +136,7 @@ func (s *Server) handleUltraInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	leader, _ := s.ultraLeader(sess)
 	info := proto.UltraInfo{Leader: leader, Min: ultra.MinTeam, Max: s.cfg.Ultra.MaxTeam, // members, the leader not counted
-		 Models: []proto.UltraModel{}}
+		Models: []proto.UltraModel{}}
 	for _, c := range s.ultraCandidates(r.Context()) {
 		if c.ID == leader {
 			continue
@@ -261,6 +263,46 @@ func (s *Server) handleUltra(ctx context.Context, sess *session.Session, out *ss
 	s.runUltraTeam(ctx, sess, out, u, members, text)
 }
 
+// ultraPlan writes a readable, append-only execution log to PLAN.md in the session workspace.
+func ultraPlan(sess *session.Session, task string) (func(string), error) {
+	workspace := strings.TrimSpace(sess.Workspace)
+	if workspace == "" {
+		return nil, errors.New("UltraCode has no workspace for PLAN.md")
+	}
+	if fi, err := os.Stat(workspace); err != nil || !fi.IsDir() {
+		return nil, fmt.Errorf("UltraCode workspace is not a directory: %s", workspace)
+	}
+	path := filepath.Join(workspace, "PLAN.md")
+	var mu sync.Mutex
+	// Keep the project plan durable across requests. A new task gets its own section;
+	// existing plans and earlier execution logs are never overwritten.
+	content := "# UltraCode project plan\\n\\n" +
+		"## Task: " + strings.TrimSpace(task) + "\\n\\n" +
+		"### Leader plan\\n\\n" +
+		"_The leader records only the plan or changes needed for this task._\\n\\n" +
+		"### Execution log\\n\\n" +
+		"- Team run started; awaiting leader plan and delegation\\n"
+	if existing, err := os.ReadFile(path); err == nil {
+		content = strings.TrimRight(string(existing), "\\n") + "\\n\\n---\\n\\n" + content
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("cannot read existing PLAN.md: %w", err)
+	}
+	write := func(line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		current, err := os.ReadFile(path)
+		if err != nil {
+			return
+		}
+		updated := strings.TrimRight(string(current), "\\n") + "\\n- " + strings.TrimSpace(line) + "\\n"
+		_ = os.WriteFile(path, []byte(updated), 0600)
+	}
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		return nil, fmt.Errorf("cannot update PLAN.md: %w", err)
+	}
+	return write, nil
+}
+
 func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *sse, u *ultraRun, members []ultra.Member, task string) {
 	leader, err := s.ultraLeader(sess)
 	if err != nil {
@@ -280,20 +322,68 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 		teamNotice(out, "Choose the models of the team first: type /team.")
 		return
 	}
+	planPath := filepath.Join(sess.Workspace, "PLAN.md")
+	existingPlan, readPlanErr := os.ReadFile(planPath)
+	planExisted := readPlanErr == nil
+	planHasTask := planExisted && strings.Contains(string(existingPlan), "## Task: "+strings.TrimSpace(task)+"\n")
+	planWrite, planErr := ultraPlan(sess, task)
+	if planErr != nil {
+		out.send(proto.Event{Type: "error", Kind: "team", Text: "UltraCode could not update PLAN.md: " + planErr.Error()})
+		return
+	}
+	planAction := "Created PLAN.md"
+	if planHasTask {
+		planAction = "Resumed the existing task section in PLAN.md"
+	} else if planExisted {
+		planAction = "Reused existing PLAN.md and added a separate section for this task"
+	}
+	out.send(proto.Event{Type: "team_activity", Kind: "plan", Text: planAction + " in " + sess.Workspace + "."})
 	lim := s.ultraLimits()
 	tm := ultra.NewTeam(leader, team, lim, s.teamCaller())
 	tm.MemberPrompt = s.promptFile("ultra-member.md", ultra.DefaultMemberPrompt)
-	tm.Emit = out.send
-	// In this mode every thought and action of the leader says which model it is (the interface
-	// shows it); the members are named in the lines that the team itself sends.
+	tm.OnActivity = func(kind, model, detail string) {
+		out.send(proto.Event{Type: "team_activity", Kind: kind, Model: model, Text: detail})
+		planWrite(strings.ToUpper(kind) + " · " + model + " · " + detail)
+	}
+	// Member answers and internal coordination are consumed by the leader, never streamed to the user.
+	tm.Emit = nil
+	// Ultra-Coding is quiet while the team works. Keep only interaction events that require
+	// the user's attention; all model narration, plans, tool chatter and intermediate text stay internal.
+	showThoughts := s.set.Get().ShowThoughts
 	leaderEmit := func(ev proto.Event) {
 		switch ev.Type {
-		case "thinking", "tool_call", "tool_result":
-			if ev.Model == "" {
+		case "approval", "auth":
+			out.send(ev)
+		case "thinking":
+			// Reasoning is a separate event, never part of the answer. Respect the
+			// user's global thoughts setting while keeping team activity visible.
+			if showThoughts {
 				ev.Model = leader
+				out.send(ev)
+			}
+		case "tool_call":
+			if ev.Tool == "team_delegate" || ev.Tool == "team_delegate_parallel" {
+				var payload struct {
+					Member string `json:"member"`
+					Task   string `json:"task"`
+					Tasks  []struct {
+						Member string `json:"member"`
+						Task   string `json:"task"`
+					} `json:"tasks"`
+				}
+				_ = json.Unmarshal([]byte(ev.Args), &payload)
+				if len(payload.Tasks) > 0 {
+					for _, item := range payload.Tasks {
+						detail := item.Member + " · " + item.Task
+						out.send(proto.Event{Type: "team_activity", Kind: "task", Model: item.Member, Text: item.Task})
+						planWrite("TASK assigned to " + detail)
+					}
+				} else if payload.Member != "" {
+					out.send(proto.Event{Type: "team_activity", Kind: "task", Model: payload.Member, Text: payload.Task})
+					planWrite("TASK assigned to " + payload.Member + " · " + payload.Task)
+				}
 			}
 		}
-		out.send(ev)
 	}
 	tm.OnUsage = func(model string, in, o int, cost float64) {
 		sess.TokensIn += in
@@ -315,15 +405,83 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 		runCtx, cancel = context.WithTimeout(ctx, lim.Timeout)
 	}
 	defer cancel()
-	teamNotice(out, "Status: Planning tasks")
 	approve := func(c context.Context, ev proto.Event) string { return s.waitApproval(c, out, ev) }
-	_ = s.agent.Run(runCtx, sess, task, s.set.Get().ShowThoughts, leaderEmit, approve)
+	messageStart := len(sess.Messages)
+	runErr := s.agent.Run(runCtx, sess, task, showThoughts, leaderEmit, approve)
 
-	status, text := tm.Report(ctx.Err() != nil)
-	if status == "Completed" && runCtx.Err() != nil {
-		status, text = "Partially completed", text+". The time limit of the request was reached"
+	status, reportText := tm.Report(ctx.Err() != nil || errors.Is(runErr, context.Canceled))
+	usage := tm.Usage()
+	if usage.Failed == 0 && runErr == nil && runCtx.Err() == nil {
+		out.send(proto.Event{Type: "team_activity", Kind: "review", Text: "Leader is checking returned work and assembling the final result."})
+		planWrite("REVIEW · leader is checking member results and integrating the solution")
 	}
-	teamNotice(out, "Status: "+status+" · "+text)
+	if sess.Cancelled && usage.Failed == 0 && usage.BudgetHit == "" {
+		status = "Stopped"
+	}
+	var finalContent, failureText string
+	if runErr == nil && runCtx.Err() == nil && !sess.Cancelled && status == "Completed" && usage.Delegations > 0 {
+		// Only the last assistant message without tool calls is the user-facing final answer.
+		for i := len(sess.Messages) - 1; i >= messageStart; i-- {
+			msg := sess.Messages[i]
+			if msg.Role == "assistant" && len(msg.ToolCalls) == 0 && strings.TrimSpace(msg.Content) != "" {
+				finalContent = msg.Content
+				out.send(proto.Event{Type: "text", Text: finalContent})
+				break
+			}
+		}
+	}
+	if usage.Failed > 0 {
+		failureText = "UltraCode stopped because a required team member failed. " + reportText + ". The leader did not replace that member or continue with a smaller team."
+	} else if usage.BudgetHit != "" {
+		failureText = "UltraCode stopped because the team limit was reached: " + usage.BudgetHit + ". " + reportText + ". The leader did not continue alone."
+	} else if sess.Cancelled {
+		failureText = "Ultra-Coding stopped before completion because an action was cancelled or a required team operation failed."
+	} else if usage.Delegations == 0 && runErr == nil {
+		failureText = "Ultra-Coding stopped: the leader did not delegate the task to the selected team."
+	} else if runErr != nil && ctx.Err() == nil {
+		failureText = "Ultra-Coding stopped before the team could complete its review. Check the leader model or provider and try again."
+	} else if runErr == nil && status == "Completed" && finalContent == "" {
+		status = "Partially completed"
+		failureText = "Ultra-Coding stopped: the leader did not produce a final integrated answer after reviewing the team."
+	}
+	if runErr != nil && status == "Completed" {
+		status = "Partially completed"
+	}
+	if failureText != "" {
+		planWrite("FAILED · " + failureText)
+		out.send(proto.Event{Type: "error", Kind: "team", Text: failureText})
+	} else if status == "Completed" {
+		planWrite("COMPLETED · team results reviewed and integrated")
+	}
+
+	// Do not persist internal leader drafts, tool calls, tool results or member transcripts in
+	// the conversation. Keep only the user's task and the final answer (or the stop notice).
+	sess.Messages = compactUltraMessages(sess.Messages, messageStart, finalContent, failureText)
+	if status == "Completed" && runCtx.Err() != nil {
+		status = "Partially completed"
+	}
+	if status == "Completed" {
+		teamNotice(out, "Status: Completed · Team results reviewed and assembled")
+	} else {
+		teamNotice(out, "Status: "+status)
+	}
+}
+
+// compactUltraMessages keeps the visible conversation clean after the agent has used internal
+// tool calls and team transcripts. The original user task and only the final response (or stop
+// notice) remain in the persisted history.
+func compactUltraMessages(messages []provider.Message, start int, final, failure string) []provider.Message {
+	if start < 0 || start >= len(messages) {
+		return messages
+	}
+	clean := append([]provider.Message(nil), messages[:start]...)
+	clean = append(clean, messages[start])
+	if final != "" {
+		clean = append(clean, provider.Message{Role: "assistant", Content: final})
+	} else if failure != "" {
+		clean = append(clean, provider.Message{Role: "assistant", Content: failure})
+	}
+	return clean
 }
 
 // leaveUltra puts the session back in the mode it had before Ultra-Coding.
@@ -353,7 +511,7 @@ func (s *Server) ultraSettings(sess *session.Session, req proto.SettingsReq) err
 			return fmt.Errorf("Ultra-Coding must be confirmed. %s", proto.UltraWarning)
 		}
 		if len(req.Team) == 0 {
-			return errors.New("choose the team first: the ULTRA-CODE button or /mode ultra")
+			return errors.New("choose the team first: the ULTRA-CODE button or /mode ultracode")
 		}
 	}
 	return nil
