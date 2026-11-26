@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.4.0 — Ultra-Coding with buttons, two buttons under answers, BOOM
+
+### Ultra-Coding (`/mode ultra`, `/team`, the ULTRA-CODE button)
+
+- A mode of the agent in which the model the user chose (the Team Leader) works with a team of 2 to 8 further models (the leader is not counted: 2 means the leader and 2 more models) that **the user chooses**. Relay does no analysis and suggests no models: there is no usage statistics code, no ranking, no roles chosen by Relay.
+- Everything is chosen with buttons, the lists of the `/models` kind: the warning about tokens and money (**Agree** / **Cancel**), the number of members (2 to the number that the usable models can fill), and one list per place in the team (usable models with provider and cost class: free / paid / price unknown, never guessed; the leader and the chosen ones are not offered). Esc in any list stops the flow and nothing is changed. The backend is asked once, at the end, with the finished team (`settings`: `mode`, `confirm_ultra`, `agent`, `team`); it checks everything again (agent, confirmation, 2..8 members besides the leader, models exist and are usable, no duplicates, not the leader). The team is saved with the session; `/team` chooses it again.
+- After that every message is a task for the team. The leader gets `team_roster`, `team_delegate` and `team_delegate_parallel` (the leader names a `role` for each task). Members get one task and the context the leader chose, answer in text and have no tools. One budget for the team (`[ultra]`: `max_team` up to 8, delegations, parallel calls, tokens, known spend, time); members that fail twice or hit a limit go down; Esc stops outstanding calls; the result ends with a status and the usage of the team.
+- BOOM: when the mode is switched on a burst of particles in the colours of the mode name flies out of the middle of the feed, with the words B O O M ! and ULTRA-CODING; when it is switched off the burst flies in. Static with `RELAY_REDUCED_MOTION=1` or `NO_MOTION=1`.
+- New: `internal/ultra` (team runtime and tools), `server/ultra.go`, `GET /api/sessions/{id}/ultra`, events `notice` kind `team` and `team_usage`, `settings` fields `confirm_ultra` and `team`, TUI `ultraflow.go`, `boom.go`.
+
+### The leader has to use the team; who did what
+
+- A leader that tries to give its final answer without giving any work to a member is sent back with an internal reminder (`agent.BeforeFinish`, at most twice); a leader that never uses the team gets the status "Partially completed". The leader prompt now says that using the team is required, with ideas for what to give.
+- In Ultra-Coding every thought and tool call of the leader is labelled with its model in the feed (`thinking · model`, `⚙ tool · model`), and the answers of members are shown as `Answer of model: preview` lines.
+
+### Buttons under the answers (ordinary chat)
+
+- Two buttons as a list of two rows (one under the other) at the end of the feed, right under the latest answer, with no frame and no fill (they stay after use, also with the agent on): **Writing the tools or skills** and the rainbow **ULTRA-CODE**. Choose with ↓ / ↑ (↓ starts the choice, ↑ with nothing chosen is still the input history), enter to press, esc to let go (only while the input line is empty), click a row, or alt+1 / alt+2. Both switch the agent on. The first sends a request that is answered **without tools for that one turn** (`ask_only` in the message request), so the model asks first what the tool or skill should do. The second starts the Ultra-Coding flow above (no request is sent). Not shown in Ultra-Coding, while an answer is written or while a list is open. The setting `suggestions` (Settings page: "Buttons under the answers", default on) turns them off.
+- The model-generated suggestions of the first 0.4.0 draft are gone.
+
+### Skills and prompts as files; no tools as files
+
+- On first start Relay writes the base skills (`skills/`: `relay-builder`, `ultra-coding`) and the prompts of Ultra-Coding (`prompts/ultra-leader.md`, `prompts/ultra-member.md`) to the Relay folder. A changed file is never overwritten; an unchanged one is updated by newer versions; a deleted one is not made again (`seed.json`).
+- No tools are written as files any more. Example tools and the suggestions prompt written by an earlier test build are removed if the user did not change them. The optional loader for `tools/*.json` stays (docs/FILE_TOOLS.md); Relay creates nothing there.
+
+### Other
+
+- Version 0.4.0. `[ultra]` in config.toml; `ultra` is a mode for validation but not in `ctrl+t`.
+
+### Verification limitations
+
+No Go toolchain was available: nothing here was compiled and no Go test was run (the page scripts were checked with Node). Run `go build ./... && go test ./...` first.
+
 ## 0.3.1 — OAuth setup, permissions, Ollama cloud, llama serve, Russian pages
 
 ### OAuth setup usability

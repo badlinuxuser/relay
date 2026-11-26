@@ -147,9 +147,19 @@ func (m model) renderOne(i, w int, st styles) []string {
 	return renderEntry(e, w, st)
 }
 
-// transcriptParts returns the lines of every entry. During a change of the mode (the colours
-// flow into each other) and without a cache, the entries are drawn directly.
+// transcriptParts returns the lines of every entry, and under the last answer the line with the two
+// buttons (see buttons.go) when they are shown.
 func (m model) transcriptParts(w int, st styles) [][]string {
+	parts := m.transcriptEntries(w, st)
+	if b := m.answerButtonLines(st); b != nil {
+		parts = append(parts, b)
+	}
+	return parts
+}
+
+// transcriptEntries returns the lines of every entry. During a change of the mode (the colours
+// flow into each other) and without a cache, the entries are drawn directly.
+func (m model) transcriptEntries(w int, st styles) [][]string {
 	if tw := m.appSettings().TextWidth; tw > 0 && tw < w {
 		w = tw // "text width" on the settings page
 	}

@@ -18,6 +18,20 @@ var ExampleTOML string
 // ValidModes это режимы, известные интерфейсу (от них зависит цветовая тема).
 var ValidModes = []string{"small", "medium", "hard", "maximum"}
 
+// ModeUltra is Ultra-Coding. It is not in ValidModes on purpose: the interface cycles through
+// ValidModes with ctrl+t, and Ultra-Coding is switched on only with /mode (and only with the agent).
+const ModeUltra = "ultra"
+
+// Ultra holds the limits of Ultra-Coding ([ultra] in config.toml). Zero values mean the default.
+type Ultra struct {
+	MaxTeam        int      `toml:"max_team"`        // the most members besides the leader (default 8, at most 8, at least 2)
+	MaxDelegations int      `toml:"max_delegations"` // calls to members in one request (default 12)
+	MaxParallel    int      `toml:"max_parallel"`    // members working at the same moment (default 3)
+	MaxTokens      int      `toml:"max_tokens"`      // tokens of all members together in one request (default 400000)
+	BudgetUSD      *float64 `toml:"budget_usd"`      // spending limit for the team in one request; 0 = none (default 5)
+	TimeoutMinutes int      `toml:"timeout_minutes"` // the whole request (default 20)
+}
+
 type Provider struct {
 	Name      string            `toml:"name"`
 	Kind      string            `toml:"kind"` // openai | anthropic
@@ -149,6 +163,7 @@ type Config struct {
 	Processes   []Process       `toml:"processes"`
 	MCP         []MCPServer     `toml:"mcp"`
 	Presets     []Preset        `toml:"presets"`
+	Ultra       Ultra           `toml:"ultra"`
 }
 
 // Home возвращает каталог данных Relay: $RELAY_HOME или <UserConfigDir>/relay.
@@ -200,6 +215,17 @@ func (c *Config) validate() error {
 	if c.Modes == nil {
 		c.Modes = map[string]Mode{}
 	}
+	c.Ultra.fill()
+	// Ultra-Coding needs no entry in config.toml: it uses the models of hard (or maximum, medium, small) and
+	// gives the leader more steps. A [modes.ultra] section overrides this.
+	if _, ok := c.Modes[ModeUltra]; !ok {
+		for _, from := range []string{"hard", "maximum", "medium", "small"} {
+			if md, ok := c.Modes[from]; ok {
+				c.Modes[ModeUltra] = Mode{Models: append([]string(nil), md.Models...), MaxSteps: max(md.MaxSteps, 40)}
+				break
+			}
+		}
+	}
 	provs := map[string]bool{}
 	for _, p := range c.Providers {
 		if p.Name == "" || provs[p.Name] {
@@ -240,7 +266,7 @@ func (c *Config) validate() error {
 	}
 	for name, md := range c.Modes {
 		if !validMode(name) {
-			return fmt.Errorf("unknown mode %q (allowed: small, medium, hard, maximum)", name)
+			return fmt.Errorf("unknown mode %q (allowed: small, medium, hard, maximum, ultra)", name)
 		}
 		for _, id := range md.Models {
 			if !models[id] {
@@ -316,7 +342,34 @@ func (c *Config) OrderedProviders() []Provider {
 	return out
 }
 
+// fill sets the defaults of the [ultra] limits.
+func (u *Ultra) fill() {
+	if u.MaxTeam <= 0 {
+		u.MaxTeam = 8
+	}
+	u.MaxTeam = min(max(u.MaxTeam, 2), 8)
+	if u.MaxDelegations <= 0 {
+		u.MaxDelegations = 12
+	}
+	if u.MaxParallel <= 0 {
+		u.MaxParallel = 3
+	}
+	if u.MaxTokens <= 0 {
+		u.MaxTokens = 400000
+	}
+	if u.BudgetUSD == nil {
+		d := 5.0
+		u.BudgetUSD = &d
+	}
+	if u.TimeoutMinutes <= 0 {
+		u.TimeoutMinutes = 20
+	}
+}
+
 func validMode(name string) bool {
+	if name == ModeUltra {
+		return true
+	}
 	for _, m := range ValidModes {
 		if m == name {
 			return true

@@ -37,6 +37,7 @@ type entry struct {
 	result string
 	isErr  bool
 	hidden bool // a tool call made while the agent builds something: not shown (see build.go)
+	team   bool // made in Ultra-Coding: the heading says which model thought or acted
 }
 
 type model struct {
@@ -100,6 +101,13 @@ type model struct {
 
 	transFrom  string // предыдущий режим во время анимации смены ("" = нет)
 	transStart int    // кадр, на котором началась анимация
+	boomStart  int    // the frame where the BOOM effect began (Ultra-Coding switched on or off); 0 = none
+	boomOn     bool   // true: switched on (the burst flies out), false: switched off (it flies in)
+
+	uflow       *ultraFlow // the buttons that choose the Ultra-Coding team, while they are open
+	btnSel      int        // the button under the answer that the arrow keys have chosen: 0 none, 1 Writing the tools or skills, 2 ULTRA-CODE
+	pendingSend string     // text to send when the agent is on (the "Writing the tools or skills" button)
+	pendingAsk  bool       // that text is answered without tools, so the model asks first
 }
 
 // New создаёт интерфейс. spawn: запускать бэкенд, если он не запущен.
@@ -245,6 +253,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case errMsg:
+		m.pendingSend, m.pendingAsk = "", false
 		m.addError(msg.err.Error())
 		m.statusBusy = false
 		m.mc.react("surprise", 4*time.Second, "Something went wrong")
@@ -282,6 +291,13 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case sessionMsg:
 		m.sess = msg.sess
+		if (msg.sess.Mode == "ultra") != (m.mode == "ultra") { // Ultra-Coding was switched on or off: BOOM
+			if m.mode != "" {
+				m.transFrom, m.transStart = m.mode, m.frame
+				m.boomStart, m.boomOn = m.frame+1, msg.sess.Mode == "ultra"
+				m.mc.react("joy", 3*time.Second, "Ultra-Coding")
+			}
+		}
 		m.mode = msg.sess.Mode
 		if msg.reset {
 			m.entries = entriesFromSession(msg.sess)
@@ -292,6 +308,19 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// tokens and cost belong to the session: show the ones of the session that is open
 		m.totIn, m.totOut, m.totCost, m.ctxTokens = msg.sess.TokensIn, msg.sess.TokensOut, msg.sess.Cost, msg.sess.Context
+		if t := m.pendingSend; t != "" { // the button needed the agent: it is on now
+			ask := m.pendingAsk
+			m.pendingSend, m.pendingAsk = "", false
+			return m.sendWith(t, ask)
+		}
+		return m, nil
+
+	case sendPendingMsg:
+		if t := m.pendingSend; t != "" {
+			ask := m.pendingAsk
+			m.pendingSend, m.pendingAsk = "", false
+			return m.sendWith(t, ask)
+		}
 		return m, nil
 
 	case sessionsMsg:
@@ -351,6 +380,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mc.base = "calm"
 			m.mc.react("joy", 3*time.Second, "")
 		}
+		return m, nil
+
+	case ultraInfoMsg:
+		m.ultraGotInfo(msg)
 		return m, nil
 
 	case tea.MouseMsg:
@@ -426,6 +459,10 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	// the two buttons under the answer: ← → choose, enter presses, esc lets go (only when the input is empty)
+	if handled, c := m.buttonKey(key); handled {
+		return m, c
+	}
 	if m.scrollKey(key) {
 		return m, nil
 	}
@@ -443,6 +480,16 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch key {
+	case "alt+1":
+		if m.answerButtonsVisible() {
+			cmd := m.writeToolsButton()
+			return m, cmd
+		}
+	case "alt+2":
+		if m.answerButtonsVisible() {
+			cmd := m.startUltra(false)
+			return m, cmd
+		}
 	case "ctrl+t":
 		c := m.cycleMode()
 		return m, c
@@ -506,7 +553,10 @@ func (m *model) beginStream(run func(ctx context.Context, emit func(proto.Event)
 	return tea.Batch(waitEvent(ch), typeTick())
 }
 
-func (m model) send(text string) (tea.Model, tea.Cmd) {
+func (m model) send(text string) (tea.Model, tea.Cmd) { return m.sendWith(text, false) }
+
+// sendWith sends a message. askOnly: the model answers it without tools (see proto.SendReq.AskOnly).
+func (m model) sendWith(text string, askOnly bool) (tea.Model, tea.Cmd) {
 	if m.cl == nil || m.sess == nil {
 		m.addNotice("Not connected to the backend yet")
 		return m, nil
@@ -515,9 +565,13 @@ func (m model) send(text string) (tea.Model, tea.Cmd) {
 		m.addNotice("Wait, the previous request is still running (esc to stop)")
 		return m, nil
 	}
+	m.btnSel = 0
 	m.entries = append(m.entries, entry{kind: eUser, text: text})
 	cl, id := m.cl, m.sess.ID
 	cmd := m.beginStream(func(ctx context.Context, emit func(proto.Event)) error {
+		if askOnly {
+			return cl.SendAskOnly(ctx, id, text, emit)
+		}
 		return cl.Send(ctx, id, text, emit)
 	})
 	return m, cmd
@@ -567,7 +621,7 @@ func (m *model) handleEvent(ev proto.Event) {
 			desc = shorten(ev.Args, 100)
 		}
 		m.hold = "" // what the model said before a tool call was not an answer
-		m.entries = append(m.entries, entry{kind: eTool, tool: ev.Tool, text: desc, hidden: m.buildProgressOn()})
+		m.entries = append(m.entries, entry{kind: eTool, tool: ev.Tool, text: desc, hidden: m.buildProgressOn(), model: ev.Model, team: m.mode == "ultra"})
 		m.mc.react("noticed", 2*time.Second, "")
 
 	case "auth":
@@ -597,6 +651,11 @@ func (m *model) handleEvent(ev proto.Event) {
 	case "usage":
 		m.totIn += ev.In
 		m.ctxTokens = ev.In
+		m.totOut += ev.Out
+		m.totCost += ev.Cost
+
+	case "team_usage": // the models of the team: part of the totals, not of the context size
+		m.totIn += ev.In
 		m.totOut += ev.Out
 		m.totCost += ev.Cost
 

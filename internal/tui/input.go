@@ -127,7 +127,7 @@ type cmdHelp struct{ name, usage, desc string }
 var commandTable = []cmdHelp{
 	{"/help", "", "open the help page"},
 	{"/models", "[filter]", "choose a model"},
-	{"/mode", "small|medium|hard|maximum", "switch the mode"},
+	{"/mode", "small|medium|hard|maximum|ultra", "switch the mode (ultra: a team of models, agent only)"},
 	{"/small", "", "switch to small mode"},
 	{"/medium", "", "switch to medium mode"},
 	{"/hard", "", "switch to hard mode"},
@@ -147,6 +147,7 @@ var commandTable = []cmdHelp{
 	{"/skills", "", "installed skills"},
 	{"/mcp", "", "MCP servers and their state"},
 	{"/keys", "", "open the API keys page"},
+	{"/team", "", "choose the Ultra-Coding team again (while the mode is on)"},
 	{"/connections", "", "open OAuth connections: client IDs, scopes, sign-in"},
 	{"/settings", "", "open the settings page"},
 	{"/thoughts", "on|off", "show the model's thoughts"},

@@ -364,7 +364,7 @@ func (m *Manager) Prompt() string {
 		}
 		d := s.Description
 		limit := 250
-		if s.Builtin {
+		if s.Builtin || isBuiltinName(s.Name) { // a copy of a built-in skill in the skills folder keeps the long description
 			limit = 700 // the builder lists its triggers in the description: all of them must be seen
 		}
 		if r := []rune(d); len(r) > limit {

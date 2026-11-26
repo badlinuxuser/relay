@@ -65,7 +65,7 @@ func (m *model) queue(think bool, text string) {
 func (m *model) apply(p pendPiece) {
 	if p.think {
 		if m.openThink < 0 || m.openThink >= len(m.entries) || m.entries[m.openThink].kind != eThought {
-			m.entries = append(m.entries, entry{kind: eThought, model: m.curModel})
+			m.entries = append(m.entries, entry{kind: eThought, model: m.curModel, team: m.mode == "ultra"})
 			m.openThink = len(m.entries) - 1
 			m.openAsst = -1 // the answer that follows starts below the thoughts
 		}
@@ -131,7 +131,11 @@ func renderThought(e entry, w int, st styles, done bool) []string {
 		txt, cutEarlier = strings.ToValidUTF8(txt[len(txt)-3000:], ""), true
 	}
 	lines := wrapText(txt, body)
-	head := st.soft.Render("✻ ") + st.dim.Render("thinking")
+	label := "thinking"
+	if e.team && e.model != "" { // Ultra-Coding: which model is thinking
+		label += " · " + e.model
+	}
+	head := st.soft.Render("✻ ") + st.dim.Render(label)
 	out := []string{head}
 	if len(lines) > maxLines || cutEarlier {
 		more := "… earlier lines"

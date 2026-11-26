@@ -70,7 +70,7 @@ footer{grid-column:1/-1;color:var(--dim);font-size:13px;border-top:1px solid var
 <nav aria-label="Contents">
   <ol>
     <li><a href="#start">Quick start</a></li>
-    <li><a href="#new">What's new in 0.3.1</a></li>
+    <li><a href="#new">What's new</a></li>
     <li><a href="#screen">The screen</a></li>
     <li><a href="#commands">Commands</a></li>
     <li><a href="#keys-kbd">Keyboard</a></li>
@@ -79,6 +79,9 @@ footer{grid-column:1/-1;color:var(--dim);font-size:13px;border-top:1px solid var
     <li><a href="#keys">API keys</a></li>
     <li><a href="#local">Local models</a></li>
     <li><a href="#agent">Agent mode</a></li>
+    <li><a href="#ultra">Ultra-Coding</a></li>
+    <li><a href="#buttons">Buttons under answers</a></li>
+    <li><a href="#files">Files you can edit</a></li>
     <li><a href="#oauth">OAuth connections</a></li>
     <li><a href="#compare">Compare models</a></li>
     <li><a href="#panel">Side panel, mouse, Windows</a></li>
@@ -105,7 +108,14 @@ footer{grid-column:1/-1;color:var(--dim);font-size:13px;border-top:1px solid var
 </section>
 
 <section id="new">
-<h2>What's new in 0.3.1</h2>
+<h2>What's new</h2>
+<h3>0.4.0</h3>
+<ul>
+  <li><b>Ultra-Coding</b> (<code>/mode ultra</code> or the ULTRA-CODE button): the model you chose leads a team of 2 to 8 models that you choose yourself, with buttons. BOOM effect when it is switched on and off. See <a href="#ultra">Ultra-Coding</a>.</li>
+  <li><b>Buttons under the answers</b>: <b>Writing the tools or skills</b> and a rainbow <b>ULTRA-CODE</b> button. See <a href="#buttons">Buttons under the answers</a>.</li>
+  <li><b>Files you can edit</b>: the base skills and the prompts of Ultra-Coding are written to your Relay folder on the first start. See <a href="#files">Files you can edit</a>.</li>
+</ul>
+<h3>0.3.1</h3>
 <ul>
   <li><b>Connections page.</b> <code>/connections</code> lists every OAuth sign-in with its account, scopes and expiry. A connector that has no client ID is no longer an error: its card has a form for the Client ID, the secret and the <b>scopes</b>. The <b>Client &amp; scopes</b> button opens that form for any connection. See <a href="#oauth">OAuth connections</a>.</li>
   <li><b>"Always allow" works for every tool</b>: the shell, file writes, MCP tools, building servers and skills. It is remembered per tool until the session ends. Starting an OAuth sign-in is still asked every time.</li>
@@ -139,6 +149,8 @@ footer{grid-column:1/-1;color:var(--dim);font-size:13px;border-top:1px solid var
 <tr><td><code>/connections</code></td><td>Open the OAuth connections page: sign in, Client ID, scopes, disconnect.</td></tr>
 <tr><td><code>/settings</code></td><td>Open the settings page.</td></tr>
 <tr><td><code>/connectors</code>, <code>/tools</code>, <code>/skills</code>, <code>/mcp</code></td><td>List the connectors, tools, skills and MCP servers. <code>/connectors auth &lt;id&gt;</code> signs in to one.</td></tr>
+<tr><td><code>/mode ultra</code></td><td>Ultra-Coding: a team of 2 to 8 models led by your model. The warning, the number of models and each model are buttons. See <a href="#ultra">Ultra-Coding</a>.</td></tr>
+<tr><td><code>/team</code></td><td>Choose the team of Ultra-Coding again (while the mode is on).</td></tr>
 <tr><td><code>/models [text]</code></td><td>Open the model list. The text filters it. Choose <code>auto</code> to go back to the mode's own choice. See <a href="#models">Choosing a model</a>.</td></tr>
 <tr><td><code>/models &lt;id&gt;</code></td><td>Use a model by its id, even if it is not in the list (for example one you have just pulled with Ollama).</td></tr>
 <tr><td><code>/mode &lt;name&gt;</code></td><td>Switch the mode: <code>small</code>, <code>medium</code>, <code>hard</code> or <code>maximum</code>. Shortcuts: <code>/small</code> <code>/medium</code> <code>/hard</code> <code>/max</code>.</td></tr>
@@ -290,6 +302,50 @@ relay mcp test files</code></pre>
 <p>A skill is a folder with a <code>SKILL.md</code> (the open Agent Skills format) that teaches the agent one kind of task. <code>relay skill add ./my-skill</code> installs one, or just copy the folder into the <code>skills</code> folder. The agent sees the names and descriptions and loads a skill only when the task matches. Scripts inside a skill are never run automatically. <code>/skills</code> and <code>/mcp</code> show what is installed.</p>
 </section>
 
+<section id="ultra">
+<h2>Ultra-Coding</h2>
+<p>A mode of the agent for big tasks. The model you chose becomes the <b>Team Leader</b>: it plans, gives parts of the work to other models (the <b>members</b>), checks what they send back and writes the final answer. <b>You</b> choose how many models help the leader (2 to 8; the leader is not counted: 2 means the leader and 2 more models) and each of them, with buttons. Relay does not analyse anything and does not suggest models: the choice is yours. The work stays in one request and one conversation.</p>
+<div class="note"><b>It can cost a lot.</b> One task goes to several models, and the leader reads all their answers. That uses many more tokens (and money with paid models) than an ordinary request. The team has a budget, but the costs are real. Relay shows this warning first, with buttons, and you can refuse.</div>
+<h3>Switch it on</h3>
+<p>Three ways, all the same: <code>/mode ultra</code>, the <b>ULTRA-CODE</b> button under an answer, and (to change the team later) <code>/team</code>. Each step is a list of buttons like the one of <code>/models</code>: <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>enter</kbd>, or click a row; <kbd>esc</kbd> stops and nothing changes.</p>
+<ol class="steps">
+  <li><b>The warning.</b> Buttons <b>Agree</b> and <b>Cancel</b>. If the agent is off, it is switched on when the team is ready.</li>
+  <li><b>How many models.</b> Buttons from 2 to 8 members besides the leader; the list stops at the number that your usable models can fill.</li>
+  <li><b>Each model.</b> One list for each place in the team: the models that you can use now with their provider and cost (free on this computer, paid, or "price unknown": never guessed). The leader and the models you already chose are not in it.</li>
+  <li><b>BOOM.</b> When the team is ready the mode switches on with a burst of rainbow colours (the colours of the mode name); it plays again, flying inwards, when you switch the mode off. With <code>RELAY_REDUCED_MOTION=1</code> or <code>NO_MOTION=1</code> there is no animation.</li>
+  <li><b>Say what to do.</b> From now on every message is a task for the team. The leader (the model you chose, or the first of the <code>hard</code> chain with <code>auto</code>) plans, gives tasks with <code>team_delegate</code> or <code>team_delegate_parallel</code> (it names a role for each task), reads and compares the answers, asks for corrections, writes the files and runs the commands itself (each action asks you as always) and gives the final answer.</li>
+</ol>
+<p><b>The leader must use the team.</b> If it tries to give the final answer without having given the members any work, Relay sends it back (twice at most) and says so in a line. If it still does not, the result says "The leader did not give the team any work".</p>
+<p><b>Who did what.</b> In this mode every thought and every action in the feed says which model it belongs to (<code>thinking · model</code>, <code>⚙ tool · model</code>). What the members do is shown by lines <code>Working: model · task</code> and <code>Answer of model: ...</code>.</p>
+<p>The mode ends with <code>/mode small</code> (or another mode) or when you turn the agent off; <kbd>ctrl</kbd>+<kbd>t</kbd> never enters it. The team is kept for the whole session: <code>/team</code> chooses it again.</p>
+<p>Progress lines: Planning tasks, Working, Reviewing results, Requesting revision, Completed, Partially completed, Stopped. The result ends with what the team used; the tokens and cost of the members are part of the session totals.</p>
+<h3>Members and the leader</h3>
+<p>A member gets one task and the context the leader chose, and answers in text. It has no tools, does not see the conversation and cannot change the team. Only the leader acts on the computer. If a member fails twice or hits a rate limit, the leader is told and finishes the work (the status is then Partially completed).</p>
+<h3>Limits</h3>
+<p>One budget for the whole team, in <code>config.toml</code>: <code>[ultra]</code> <code>max_team</code> (members besides the leader, up to 8), <code>max_delegations</code> (12), <code>max_parallel</code> (3), <code>max_tokens</code> (400000), <code>budget_usd</code> (5; 0 = none; only models with a price in <code>[[models]]</code> count) and <code>timeout_minutes</code> (20). <kbd>esc</kbd> stops outstanding calls. Details: <code>docs/ULTRA_CODING.md</code>.</p>
+</section>
+
+<section id="buttons">
+<h2>Buttons under the answers</h2>
+<p>Under the latest answer of the model Relay shows two buttons. They are part of the text, with no frame, and they stay there after you use them. They are a list of two rows, one under the other. Choose a row with <kbd>↓</kbd> and <kbd>↑</kbd>, press it with <kbd>enter</kbd> (<kbd>esc</kbd> lets go), click it, or press <kbd>alt</kbd>+<kbd>1</kbd> or <kbd>alt</kbd>+<kbd>2</kbd>. <kbd>↓</kbd> starts the choice, and <kbd>↑</kbd> with nothing chosen still recalls your earlier messages. The arrows work only while the input line is empty, so they never get in the way of typing:</p>
+<ul>
+  <li><b>Writing the tools or skills</b>: switches the agent on and sends a request that says you want to write a tool or a skill. This one turn is answered without tools, so the model <b>asks you first</b> what the tool or skill should do. You answer, and the agent builds it with its builder (see <a href="#agent">Agent mode</a>).</li>
+  <li><b>ULTRA-CODE</b> (the rainbow one): switches the agent on and starts Ultra-Coding exactly like <code>/mode ultra</code>: the warning with buttons, the number of models, each model. After that you tell the team what to do. See <a href="#ultra">Ultra-Coding</a>.</li>
+</ul>
+<p>The buttons are not shown in Ultra-Coding, while an answer is being written, or while a list is open. Turn them off on the settings page (<code>/settings</code>, "Buttons under the answers").</p>
+</section>
+
+<section id="files">
+<h2>Files you can edit</h2>
+<p>On the first start Relay writes its base skills and the prompts of Ultra-Coding to your Relay folder, so you (or a model that you ask) can read and change them. A file that you changed is never overwritten. A file that is still as Relay wrote it is updated by newer versions. A file that you delete is not made again (the list is in <code>seed.json</code>).</p>
+<div class="tablewrap"><table>
+<tr><th>Where</th><th>What</th></tr>
+<tr><td><code>skills/</code></td><td>The base skills (<code>relay-builder</code>, <code>ultra-coding</code>) as folders with <code>SKILL.md</code>. A folder here is used instead of the built-in skill of the same name.</td></tr>
+<tr><td><code>prompts/ultra-leader.md</code>, <code>prompts/ultra-member.md</code></td><td>What the Team Leader and the members are told in Ultra-Coding (<code>{{roster}}</code> and <code>{{limits}}</code>, <code>{{model}}</code> and <code>{{role}}</code> are filled in).</td></tr>
+</table></div>
+<p>Relay's own tools (<code>read_file</code>, <code>run_shell</code>, ...) are program code and are not written as files. Earlier test versions wrote example tools to a <code>tools/</code> folder; they are removed if you did not change them. If you want a tool of your own as a file, <code>docs/FILE_TOOLS.md</code> describes the optional format (<code>tools/*.json</code>): Relay reads such files if you make them, and they always ask before they run.</p>
+</section>
+
 <section id="oauth">
 <h2>OAuth connections</h2>
 <p>Some MCP servers (GitHub and others) need you to sign in. <code>/connections</code> opens a page with every sign-in: the account, the issuer, the scopes, when the token expires, and buttons <b>Sign in</b>, <b>Reconnect</b>, <b>Disconnect</b>, <b>Revoke</b> and <b>Forget</b>. Tokens and secrets are never shown, and they are kept encrypted on your computer.</p>
@@ -421,6 +477,8 @@ curl http://127.0.0.1:8787/v1/chat/completions \
   <li>Ollama: make sure it is running (<code>/ollama</code>) and that you have pulled a model (<code>ollama list</code>).</li>
   <li>Just added a key? Type <code>/models</code> again; the list refreshes by itself.</li>
 </ul>
+<h3>"Ultra-Coding works only with the agent" or "choose the team first"</h3>
+<p>Use <code>/mode ultra</code> or the ULTRA-CODE button: they switch the agent on, show the warning with buttons and let you choose the team. Pressing <kbd>esc</kbd> in any list stops it and changes nothing.</p>
 <h3>"403 insufficient scopes" from a connector (GitHub)</h3>
 <p>The token has no right for that tool. Open <code>/connections</code>, press <b>Client &amp; scopes</b>, add the scopes (for GitHub for example <code>repo read:org read:user</code>), save, and press <b>Sign in</b> again. The old token keeps its old scopes until you sign in.</p>
 <h3>llama.cpp does not start</h3>

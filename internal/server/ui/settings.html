@@ -96,6 +96,7 @@ input.num{width:92px}
     'Every conversation is saved with its tokens and cost. Delete the ones you do not need; a session that is answering right now cannot be deleted.':'Каждый разговор сохраняется вместе с токенами и стоимостью. Удалите ненужные; сессию, которая сейчас отвечает, удалить нельзя.',
     'Chat':'Чат','Show the model\u2019s thoughts':'Показывать рассуждения модели','Reasoning is shown dimmed and set apart from the answer. When off, it is not sent to the interface at all.':'Рассуждения показываются приглушённо и отдельно от ответа. Если выключить, в интерфейс они не отправляются вообще.',
     'Typing speed':'Скорость печати','How fast the answer is typed out. The answer is received at the network speed either way.':'Как быстро ответ «печатается» на экране. Сам ответ в любом случае приходит со скоростью сети.',
+    'Buttons under the answers':'Кнопки под ответами','Under the answers of the model in the ordinary chat Relay shows two buttons: Writing the tools or skills, and ULTRA-CODE. Both switch the agent on. Choose one with the arrow keys and enter, click it, or press alt+1 or alt+2.':'Под ответами модели в обычном чате Relay показывает две кнопки: Writing the tools or skills и ULTRA-CODE. Обе включают агента. Выберите стрелками и enter, щёлкните или нажмите alt+1 или alt+2.',
     'Instant':'Мгновенно','Fast':'Быстро','Normal':'Обычно','Slow':'Медленно',
     'Agent: tools and skills':'Агент: инструменты и навыки','The agent can build its own tools, connectors and skills.':'Агент может создавать собственные инструменты, коннекторы и навыки.',
     'While the agent builds':'Пока агент создаёт','Progress: a progress bar with the stage (writing the code, checking, starting, writing the skill) instead of the model\u2019s reasoning. Thoughts: show the reasoning and the answer as usual.':'Прогресс: полоса с этапом (пишет код, проверяет, запускает, пишет навык) вместо рассуждений модели. Мысли: рассуждения и ответ показываются как обычно.',
@@ -200,6 +201,8 @@ input.num{width:92px}
       toggle(function(){return s.show_thoughts;}, function(v){s.show_thoughts=v;}));
     row(c,t('Typing speed'),t('How fast the answer is typed out. The answer is received at the network speed either way.'),
       select([['instant',t('Instant')],['fast',t('Fast')],['normal',t('Normal')],['slow',t('Slow')]], function(){return s.stream_speed;}, function(v){s.stream_speed=v;}));
+    row(c,t('Buttons under the answers'),t('Under the answers of the model in the ordinary chat Relay shows two buttons: Writing the tools or skills, and ULTRA-CODE. Both switch the agent on. Choose one with the arrow keys and enter, click it, or press alt+1 or alt+2.'),
+      toggle(function(){return s.suggestions;}, function(v){s.suggestions=v;}));
     root.appendChild(c);
 
     c=card(t('Agent: tools and skills'),t('The agent can build its own tools, connectors and skills.'));

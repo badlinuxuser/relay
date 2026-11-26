@@ -159,7 +159,11 @@ func renderEntry(e entry, w int, st styles) []string {
 		out = append(out, "")
 
 	case eTool:
-		head := st.soft.Render("⚙ ") + st.gray.Render(e.tool) + " " + st.dim.Render(shorten(e.text, max(8, body-runeLen(e.tool)-2)))
+		who := ""
+		if e.team && e.model != "" { // Ultra-Coding: which model acts
+			who = " · " + e.model
+		}
+		head := st.soft.Render("⚙ ") + st.gray.Render(e.tool) + st.dim.Render(who) + " " + st.dim.Render(shorten(e.text, max(8, body-runeLen(e.tool)-runeLen(who)-2)))
 		out = append(out, head)
 		if e.result != "" {
 			rs := st.dim
@@ -281,7 +285,7 @@ func (m model) sidebar(w, h int, th theme, st styles) []string {
 	var lines []string
 	now := m.now()
 
-	set := m.sprites[m.mode]
+	set := m.sprites[spriteKey(m.mode)]
 	if set == nil {
 		set = m.sprites["small"]
 	}
@@ -290,7 +294,7 @@ func (m model) sidebar(w, h int, th theme, st styles) []string {
 		var art string
 		if p, on := m.transition(); on {
 			scan := mixHex(th.accent, "#FFFFFF", 0.6)
-			art = renderSprite(set, m.sprites[m.transFrom], mood, m.frame, th.card, int(p*float64(cols)), scan)
+			art = renderSprite(set, m.sprites[spriteKey(m.transFrom)], mood, m.frame, th.card, int(p*float64(cols)), scan)
 		} else {
 			art = renderSprite(set, nil, mood, m.frame, th.card, -1, "")
 		}
@@ -364,6 +368,9 @@ func (m model) header(st styles) string {
 		agent = "on"
 	}
 	modeLabel := st.accent.Render(m.mode)
+	if m.mode == "ultra" {
+		modeLabel = m.ultraLabel()
+	}
 	if _, on := m.transition(); on {
 		modeLabel = st.dim.Render(m.transFrom) + st.dim.Render(" → ") + st.accentBold.Render(m.mode)
 	}
@@ -488,11 +495,14 @@ func (m model) feedRows(mainW, bodyH int, st styles) []string {
 	end := min(total, start+bodyH)
 	visible := windowOf(parts, start, end)
 
+	if boom, ok := m.boomRows(mainW-1, bodyH, st); ok { // BOOM: Ultra-Coding was switched on or off
+		return boom
+	}
 	var pick []string
 	if m.approval != nil {
 		pick = m.approvalLines(mainW-1, bodyH, st)
 	} else {
-		pick = m.overlayLines(mainW-1, bodyH, st) // sessions, running processes, models
+		pick = m.overlayLines(mainW-1, bodyH, st) // sessions, running processes, models, the Ultra-Coding lists
 	}
 	rows := make([]string, bodyH)
 	for i := range rows {

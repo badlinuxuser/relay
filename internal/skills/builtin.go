@@ -83,3 +83,28 @@ func listFilesFS(fsys fs.FS, max int) []string {
 	sort.Strings(out)
 	return out
 }
+
+// isBuiltinName says whether Relay has a built-in skill of this name. The skills folder may hold an
+// edited copy of it (see internal/seed): that copy is a user skill, but its description is still long.
+func isBuiltinName(name string) bool {
+	entries, err := fs.ReadDir(builtinFS, "builtin")
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() && e.Name() == name {
+			return true
+		}
+	}
+	return false
+}
+
+// BuiltinFS returns the built-in skills (one folder per skill) so that they can be written to
+// <home>/skills, where the user can edit them. A folder there replaces the built-in skill of the same name.
+func BuiltinFS() fs.FS {
+	sub, err := fs.Sub(builtinFS, "builtin")
+	if err != nil {
+		return nil
+	}
+	return sub
+}

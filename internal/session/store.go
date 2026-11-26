@@ -26,6 +26,10 @@ type Session struct {
 	Preset    string    `json:"preset"`
 	Agent     bool      `json:"agent"`
 	Workspace string    `json:"workspace"`
+	// PrevMode is the mode to go back to when Ultra-Coding ends (it works only with the agent).
+	PrevMode string `json:"prev_mode,omitempty"`
+	// Team: the ids of the members of the Ultra-Coding team of this session.
+	Team []string `json:"team,omitempty"`
 
 	// Spent in this session (tokens and cost in USD), kept with it so they come back when it is opened again.
 	TokensIn  int                `json:"tokens_in"`

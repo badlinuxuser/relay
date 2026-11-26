@@ -52,6 +52,16 @@ type Agent struct {
 	Auth Authorizer
 	// Suggest (may be nil) says whether the agent may offer to build a tool or a skill when it lacks one.
 	Suggest func() bool
+	// TeamTools and TeamPrompt (may be nil) give the Team Leader of Ultra-Coding its tools and its
+	// instructions. They return nothing for a session that has no team.
+	TeamTools  func(sess *session.Session) []tools.Tool
+	TeamPrompt func(sess *session.Session) string
+	// FileTools (may be nil) returns the tools written as files in <home>/tools, for a workspace.
+	FileTools func(workspace string) []tools.Tool
+	// BeforeFinish (may be nil) is asked when the model is about to give its final answer. If it
+	// returns text, the text is sent to the model as an internal message and the request goes on.
+	// Ultra-Coding uses it when the leader has not given the team any work.
+	BeforeFinish func(sess *session.Session) string
 }
 
 // Authorizer starts the sign-in to a connector (the MCP manager).
@@ -77,6 +87,16 @@ func (a *Agent) registry(sess *session.Session) *tools.Registry {
 	}
 	if a.Skills != nil && sess.Agent {
 		for _, t := range tools.SkillTools(a.Skills) {
+			reg.Add(t)
+		}
+	}
+	if a.FileTools != nil && sess.Agent {
+		for _, t := range a.FileTools(sess.Workspace) {
+			reg.Add(t)
+		}
+	}
+	if a.TeamTools != nil && sess.Agent {
+		for _, t := range a.TeamTools(sess) {
 			reg.Add(t)
 		}
 	}
@@ -172,7 +192,13 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 			skillsPrompt = a.Skills.Prompt() // read again each step: a skill added meanwhile shows up
 		}
 		suggest := a.Suggest != nil && a.Suggest()
-		if sys := buildSystem(a.Cfg, sess, sess.Agent, skillsPrompt, suggest); sys != "" {
+		sys := buildSystem(a.Cfg, sess, sess.Agent, skillsPrompt, suggest)
+		if a.TeamPrompt != nil && sess.Agent {
+			if tp := a.TeamPrompt(sess); tp != "" {
+				sys = strings.TrimSpace(sys + "\n\n" + tp)
+			}
+		}
+		if sys != "" {
 			msgs = append(msgs, provider.Message{Role: "system", Content: sys})
 		}
 		msgs = append(msgs, sess.Messages...)
@@ -305,6 +331,14 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 			continue
 		}
 		if len(calls) == 0 {
+			if a.BeforeFinish != nil {
+				if note := a.BeforeFinish(sess); note != "" {
+					sess.Messages = append(sess.Messages, provider.Message{Role: "user", Content: provider.InternalPrefix + note})
+					emit(proto.Event{Type: "notice", Kind: "team", Text: "The leader has not used its team yet: asking it to give the members real work before the final answer."})
+					step-- // the reminder is not a step of the task
+					continue
+				}
+			}
 			return nil
 		}
 

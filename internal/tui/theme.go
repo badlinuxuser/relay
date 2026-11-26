@@ -30,6 +30,8 @@ func themeFor(mode string, t int) theme {
 		return withCard(theme{name: "medium", accent: "#A07CFF", soft: "#5B3FB0", bg: "#110E1F"})
 	case "hard":
 		return withCard(theme{name: "hard", accent: "#FF4D6A", soft: "#A02A40", bg: "#180C11"})
+	case "ultra":
+		return ultraTheme(t)
 	case "maximum":
 		h := math.Mod(float64(t)*0.012, 1)
 		return withCard(theme{name: "maximum", accent: hsvToHex(h, 0.62, 1), soft: hsvToHex(h+0.5, 0.45, 0.62), bg: "#0F1014"})

@@ -9,7 +9,12 @@ import (
 	"relay/internal/settings"
 )
 
-const Version = "0.3.1"
+const Version = "0.4.0"
+
+// UltraWarning is shown before Ultra-Coding is switched on.
+const UltraWarning = "Ultra-Coding sends one task to several models at once and the leader reads all of their answers. " +
+	"It can use many more tokens, and money with paid models, than an ordinary request. " +
+	"Every model of the team is approved by you and the team has a budget, but the costs are real."
 
 // Event это одно событие потока выполнения (SSE: "data: <json>").
 //
@@ -18,7 +23,8 @@ const Version = "0.3.1"
 //	model        начал отвечать модель Model
 //	text         фрагмент ответа в Text
 //	thinking     фрагмент рассуждений модели в Text (не часть ответа; приходит, только если включено в настройках)
-//	notice       служебное сообщение (Kind: fallback | rate_limit | key_switch | info)
+//	notice       служебное сообщение (Kind: fallback | rate_limit | key_switch | info | team; team: Text is "Status: ...", "Working: ..." or a line of the Ultra-Coding dialogue)
+//	team_usage   расход токенов и стоимость моделей команды Ultra-Coding (In, Out, Cost, Model); входит в итоги, но не в размер контекста
 //	tool_call    агент вызывает инструмент Tool (Args, Desc)
 //	approval     нужно подтверждение действия; CallID это id для POST /api/approvals/{id}
 //	progress     инструмент Tool сообщает, что делает: Text это подпись, Stage из Stages это шаг
@@ -85,12 +91,41 @@ type SettingsReq struct {
 	Model  *string `json:"model,omitempty"`
 	Preset *string `json:"preset,omitempty"`
 	Agent  *bool   `json:"agent,omitempty"`
+	// ConfirmUltra: the user read the warning and confirms that Ultra-Coding is switched on (mode "ultra").
+	ConfirmUltra *bool `json:"confirm_ultra,omitempty"`
+	// Team: the ids of the members of the Ultra-Coding team (the leader is not in it), chosen by the
+	// user. Needed to switch the mode on; sending it while the mode is on changes the team.
+	Team []string `json:"team,omitempty"`
 	// Workspace: the folder the agent works in (a resumed session moves to the current one).
 	Workspace *string `json:"workspace,omitempty"`
 }
 
+// UltraModel is a model that can be chosen for the Ultra-Coding team.
+type UltraModel struct {
+	ID        string `json:"id"`
+	Provider  string `json:"provider"`
+	Name      string `json:"name"`
+	Kind      string `json:"kind"` // local | cloud
+	Cost      string `json:"cost"` // free | paid | price unknown
+	Available bool   `json:"available"`
+	Why       string `json:"why,omitempty"` // why it is not available
+}
+
+// UltraInfo is what the interface needs to let the user choose a team: the leader (the model the
+// user chose, or the first of the mode's chain) and the models that can be members.
+type UltraInfo struct {
+	Leader string       `json:"leader"`
+	Min    int          `json:"min"` // members, the leader not counted
+	Max    int          `json:"max"`
+	Models []UltraModel `json:"models"`
+}
+
 type SendReq struct {
 	Text string `json:"text"`
+	// AskOnly: this one turn is answered without tools, even with the agent on (the agent is
+	// switched back on after it). Used by the "Writing the tools or skills" button, so that the
+	// model asks which tool or skill the user wants before it does anything.
+	AskOnly bool `json:"ask_only,omitempty"`
 }
 
 type CompareReq struct {

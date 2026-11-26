@@ -1,4 +1,4 @@
-# Relay security notes (0.3.1)
+# Relay security notes (0.4.0)
 
 Relay is a local-first agent runtime. Tools and MCP servers can perform actions outside the model, so tool execution is treated as a security boundary. This document describes implemented controls and their limits; it is not a certification or a claim that Relay is safe to run untrusted code.
 
@@ -48,3 +48,10 @@ The `tool_call` event is emitted when the model *requests* a tool call, before a
 4. Do not place personal-account session files, refresh tokens, client secrets, or API keys in a project workspace or MCP source tree.
 5. Review the server's declared tools before enabling it; disable account-changing tools you do not need.
 6. Use `/connections` to inspect and disconnect credentials. Revoke grants at the provider when needed, and terminate suspicious service sessions.
+
+## Ultra-Coding and default files (0.4.0)
+
+- Ultra-Coding is switched on only after the user agrees to the warning (a button), with the agent, and with a team that the user chose model by model; the backend checks all of it again. Members have no tools and cannot read or change anything on the computer; only the leader acts, with the usual approvals. The team has one budget (delegations, parallel calls, tokens, known spend, time) and Esc stops outstanding calls. Spend is counted only for models with a price in config.toml; for others the token limit is the control.
+- Keys and tokens are never sent to members: a member gets only the text the leader wrote.
+- Default files (`skills/`, `prompts/`) are never overwritten after you change them. The prompts are sent to models as written, so a change there changes what the models are told.
+- Relay writes no tools as files. If you make tools of your own in `tools/*.json` (optional), they always ask before they run and show the exact command line; such a file is code that runs with your rights, so do not let others write to your Relay folder.

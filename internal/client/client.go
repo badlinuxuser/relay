@@ -267,8 +267,22 @@ func (c *Client) Settings(id string, req proto.SettingsReq) (*proto.SessionInfo,
 	return &si, err
 }
 
+// UltraInfo returns the leader and the models that can join an Ultra-Coding team.
+func (c *Client) UltraInfo(id string) (*proto.UltraInfo, error) {
+	var r proto.UltraInfo
+	if err := c.do("GET", "/api/sessions/"+id+"/ultra", nil, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
 func (c *Client) Send(ctx context.Context, id, text string, onEvent func(proto.Event)) error {
 	return c.Stream(ctx, "/api/sessions/"+id+"/messages", proto.SendReq{Text: text}, onEvent)
+}
+
+// SendAskOnly sends a message that is answered without tools for this one turn (see proto.SendReq).
+func (c *Client) SendAskOnly(ctx context.Context, id, text string, onEvent func(proto.Event)) error {
+	return c.Stream(ctx, "/api/sessions/"+id+"/messages", proto.SendReq{Text: text, AskOnly: true}, onEvent)
 }
 
 func (c *Client) Compare(ctx context.Context, req proto.CompareReq, onEvent func(proto.Event)) error {

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,13 +22,20 @@ const (
 	ovNone ovKind = iota
 	ovSessions
 	ovStop
+	ovUltraWarn  // Ultra-Coding: the warning, with the buttons Agree and Cancel
+	ovUltraSize  // Ultra-Coding: how many models (2 to 8)
+	ovUltraModel // Ultra-Coding: choose one model of the team
 )
+
+func (k ovKind) isUltra() bool { return k == ovUltraWarn || k == ovUltraSize || k == ovUltraModel }
 
 // overlay is a list opened by a command (the model list is driven by the input line instead).
 type overlay struct {
 	kind  ovKind
 	items []pickItem
 	sel   int
+	head  string // the heading of the Ultra-Coding lists
+	text  string // a paragraph under the heading (the warning)
 }
 
 // activeList is the list that is on screen now.
@@ -93,6 +101,13 @@ func (m model) active(w int, st styles) (activeList, bool) {
 			a.head = fmt.Sprintf("sessions %d/%d · ↑↓ select · enter open · click a row · esc close", a.sel+1, len(a.items))
 		case ovStop:
 			a.head = fmt.Sprintf("running %d/%d · ↑↓ select · enter stop · click a row · esc close", a.sel+1, len(a.items))
+		case ovUltraWarn, ovUltraSize, ovUltraModel:
+			a.head = m.ov.head
+			if m.ov.text != "" {
+				for _, l := range wrapText(m.ov.text, max(20, w-2)) {
+					a.note = append(a.note, st.dim.Render("  "+l))
+				}
+			}
 		}
 		return a, true
 	case m.pickerOpen():
@@ -152,6 +167,9 @@ func (m *model) overlayKey(key string) (handled bool, cmd tea.Cmd) {
 	case "enter":
 		return true, m.chooseOverlay()
 	case "esc":
+		if m.ov.kind.isUltra() {
+			m.ultraCancel("Ultra-Coding cancelled. Nothing was changed.")
+		}
 		m.ov = overlay{}
 	}
 	return true, nil
@@ -190,6 +208,17 @@ func (m *model) chooseOverlay() tea.Cmd {
 		return loadCmd(m.cl, it.id, m.cwd)
 	case ovStop:
 		return procCmd(m.cl, it.id, "stop")
+	case ovUltraWarn:
+		if it.id != "agree" {
+			m.ultraCancel("Ultra-Coding cancelled. Nothing was changed.")
+			return nil
+		}
+		return m.ultraAfterWarning()
+	case ovUltraSize:
+		n, _ := strconv.Atoi(it.id)
+		return m.ultraAfterSize(n)
+	case ovUltraModel:
+		return m.ultraAfterModel(it.id)
 	}
 	return nil
 }
@@ -216,7 +245,7 @@ func (m *model) click(x, y int) (bool, tea.Cmd) {
 	}
 	a, ok := m.active(w, st)
 	if !ok {
-		return false, nil
+		return m.clickAnswerButtons(x, y, w, bodyH, st)
 	}
 	d := drawList(a, w, bodyH, st)
 	k := y - 1 - (bodyH - len(d.lines)) // line of the list under the click (row 0 of the screen is the header)

@@ -330,7 +330,7 @@ Five emotions from a sprite sheet, four colour themes. Sprites are built from `a
 
 Relay 0.3.0 implements the LFI Core foundation: encrypted local OAuth records, Linux Secret Service integration, explicit OAuth consent, PKCE lifecycle, resource-bound MCP credentials, provider profiles, Connections management, and a shared Builder/MCP Broker. Some platform and provider acceptance gates remain open; see [docs/LFI_CORE.md](docs/LFI_CORE.md) and [ADR-0001](docs/ADR-0001-LFI-CORE.md) for the exact protocol target and decisions.
 
-Relay is **pre-release software** (version 0.3.1). There is no stable version yet and stable releases are still a long way off, so expect rough edges and breaking changes. Project notes and architecture decisions are in [PROJECT.md](PROJECT.md). Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md).
+Relay is **pre-release software** (version 0.4.0). There is no stable version yet and stable releases are still a long way off, so expect rough edges and breaking changes. Project notes and architecture decisions are in [PROJECT.md](PROJECT.md). Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md).
 
 Found a bug or have an idea? Please open an [issue](https://github.com/badlinuxuser/relay/issues).
 
@@ -345,3 +345,10 @@ Relay 0.3.0 uses Authorization Code with PKCE (`S256`), one-time state, validate
 Built-in endpoint profiles are available for GitHub, Google and Microsoft. Slack and Notion are not advertised as built-in profiles in this release because their provider-specific OAuth contracts have not passed Relay's interoperability tests. For Builder-generated connectors, use `http(..., oauth=True)` from the Relay SDK; generated code must not implement its own OAuth flow or embed tokens.
 
 OAuth records use AES-256-GCM with Linux Secret Service integration where available and a private local-key fallback. The Builder process receives only the current access-token handoff file. Connections are managed at `/connections` or `/ui/connections`. Remote MCP uses Streamable HTTP (POST with JSON or SSE responses), including session IDs, protocol-version headers, bearer authorization and session DELETE. Legacy HTTP+SSE and client-initiated GET SSE are not supported. See [docs/OAUTH.md](docs/OAUTH.md) for the exact storage threat model and provider limitations.
+
+
+## Ultra-Coding and the buttons under answers (0.4.0)
+
+- **Ultra-Coding** (`/mode ultra`, the ULTRA-CODE button, `/team`): the model you chose leads a team of 2 to 8 models that you choose yourself. The warning about tokens and money, the number of models and each model are buttons (lists like `/models`); a BOOM effect plays when the mode is switched on and off. One budget bounds the whole team. See `docs/ULTRA_CODING.md`.
+- **Buttons under an answer** (ordinary chat): *Writing the tools or skills* and a rainbow *ULTRA-CODE*; both switch the agent on. Off in `/settings`.
+- **Files you can edit**: the base skills and the prompts of Ultra-Coding are written to your Relay folder on first start (`skills/`, `prompts/`). Relay has no tools written as files.

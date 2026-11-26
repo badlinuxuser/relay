@@ -175,6 +175,21 @@ max_steps = 24
 models = ["opus", "gpt", "sonnet", "gemini-flash"]
 max_steps = 40
 
+# Ultra-Coding (/mode ultra, agent only) needs no [modes.ultra]: when the user does not choose a
+# model, it uses the chain of "hard" with more steps. Write [modes.ultra] to set your own.
+
+# ------------------------------------------------------------- Ultra-Coding
+# /mode ultra confirm (with the agent on) lets the model you chose lead a team of other models.
+# These are the limits of ONE request. They are for the whole team together. All are optional.
+# [ultra]
+# max_team = 8          # the most members besides the leader (2 to 8): the team is the leader and up to 8 more
+# max_delegations = 12  # tasks the leader may give to members in one request
+# max_parallel = 3      # members that work at the same moment
+# max_tokens = 400000   # tokens (in + out) of all members together
+# budget_usd = 5.0      # spending limit for the team; 0 = none. Only models with a price in
+#                       # [[models]] (price_in / price_out) count: the cost of others is unknown
+# timeout_minutes = 20  # the whole request
+
 # ---------------------------------------------------------- local processes
 # Local servers that Relay can start and stop: /ollama and /llamacpp start them,
 # /stop shows the running ones (click or enter to stop). Any process defined here

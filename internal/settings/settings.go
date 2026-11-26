@@ -19,6 +19,9 @@ type Settings struct {
 	// BuilderView: what to show while the agent builds a tool or a skill. "progress": a progress bar with
 	// the stage instead of the model's reasoning; "thoughts": the reasoning and the text as usual.
 	BuilderView string `json:"builder_view"`
+	// Suggestions: after an answer in the ordinary chat, the active model proposes up to three next
+	// prompts as buttons. Costs one short extra request per answer.
+	Suggestions bool `json:"suggestions"`
 	// SuggestTools: the agent offers to build a tool or a skill when the task needs one that it lacks.
 	SuggestTools bool `json:"suggest_tools"`
 
@@ -41,6 +44,7 @@ func Default() Settings {
 		StreamSpeed:  "normal",
 		BuilderView:  "progress",
 		SuggestTools: true,
+		Suggestions:  true,
 		Sidebar:      "auto",
 		Mascot:       true,
 		Mouse:        true,

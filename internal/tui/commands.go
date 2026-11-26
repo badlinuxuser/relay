@@ -17,8 +17,10 @@ import (
 
 // helpText is shown only when the help page cannot be opened in a browser.
 const helpText = `Relay help is a web page: run /help to open it, or open <backend address>/ui/help.
-Quick reference: /models pick a model · /mode small|medium|hard|maximum · /agent on|off · /keys API keys · /connections OAuth connections
+Quick reference: /models pick a model · /mode small|medium|hard|maximum|ultra · /agent on|off · /keys API keys · /connections OAuth connections
 /preset <name>|none · /compare <model> <model> <text> · /new · /sessions · /load <id> · /clear · /quit
+Ultra-Coding: /mode ultra (or the ULTRA-CODE button under an answer): confirm with a button, choose 2 to 8 models and each model with buttons · /team changes the team
+Buttons under an answer: Writing the tools or skills · ULTRA-CODE (click, or alt+1 / alt+2; off in /settings)
 Servers: /ollama · /llamacpp <model.gguf | folder | org/repo | URL> [flags] · /stop (pick what to stop)
 Settings: /settings (page) · /thoughts on|off · /mouse on|off · f2 or /select (select and copy text) · /copy (last answer)
 Keys: ctrl+t mode · ctrl+a agent · ctrl+n new session · esc stop · pgup/pgdn or shift+↑↓ or mouse wheel scroll · ctrl+c quit`
@@ -302,9 +304,21 @@ func (m model) command(line string) (tea.Model, tea.Cmd) {
 		m.catAt = time.Time{} // keys may change which models are available: ask again
 		return m, nil
 
+	case "/team":
+		if m.mode != "ultra" {
+			m.addNotice("Ultra-Coding is off. Use /mode ultra (or the ULTRA-CODE button under an answer).")
+			return m, nil
+		}
+		c := m.startUltra(true)
+		return m, c
+
 	case "/mode":
+		if len(args) >= 1 && args[0] == "ultra" {
+			c := m.startUltra(false) // the warning, the number of models and each model: all with buttons
+			return m, c
+		}
 		if len(args) != 1 {
-			m.addNotice("Current mode: " + m.mode + ". Usage: /mode " + strings.Join(m.modeNames(), "|"))
+			m.addNotice("Current mode: " + m.mode + ". Usage: /mode " + strings.Join(m.modeNames(), "|") + "|ultra (Ultra-Coding: agent only, asks to confirm)")
 			return m, nil
 		}
 		for _, n := range m.modeNames() {

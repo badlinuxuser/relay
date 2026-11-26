@@ -29,16 +29,19 @@ import (
 	"relay/internal/provider"
 	"relay/internal/router"
 	"relay/internal/runner"
+	"relay/internal/seed"
 	"relay/internal/session"
 	"relay/internal/settings"
 	"relay/internal/skills"
 	"relay/internal/tools"
+	"relay/internal/ultra"
 	"relay/internal/usage"
 )
 
 type Server struct {
 	cfg    *config.Config
 	token  string
+	home   string
 	keys   *keystore.Store
 	router *router.Router
 	cat    *catalog.Catalog
@@ -57,6 +60,7 @@ type Server struct {
 
 	mu        sync.Mutex
 	approvals map[string]chan string
+	ultras    map[string]*ultraRun // Ultra-Coding: the dialogue and the team of each session
 
 	loopback bool // слушаем только loopback: включена защита от DNS rebinding
 
@@ -73,6 +77,12 @@ func New(cfg *config.Config, home, token string) *Server {
 	if err := config.EnsureLayout(home); err != nil {
 		log.Printf("cannot create the extension folders in %s: %v", home, err)
 	}
+	// base skills, prompts and example tools as files that the user can edit (see internal/seed)
+	if res, err := seed.Run(home, skills.BuiltinFS()); err != nil {
+		log.Printf("could not write some default files to %s: %v", home, err)
+	} else if n := len(res.Created) + len(res.Updated) + len(res.Removed); n > 0 {
+		log.Printf("default skills and prompts: %d files made, updated or removed in %s", n, home)
+	}
 	mcp.ClientVersion = proto.Version
 	legacy := map[string]mcp.ServerConfig{} // the old [[mcp]] section of config.toml keeps working
 	for _, m := range cfg.MCP {
@@ -87,6 +97,7 @@ func New(cfg *config.Config, home, token string) *Server {
 		mcp:       mcp.NewManager(config.MCPPath(home), config.MCPTrustPath(home), legacy),
 		skills:    skills.NewManager(config.SkillsDir(home), config.SkillsState(home)),
 		token:     token,
+		home:      home,
 		keys:      ks,
 		loopback:  isLoopback(cfg.Listen),
 		router:    rt,
@@ -96,6 +107,7 @@ func New(cfg *config.Config, home, token string) *Server {
 		set:       settings.Open(home),
 		procs:     runner.NewManager(cfg.Processes),
 		approvals: map[string]chan string{},
+		ultras:    map[string]*ultraRun{},
 		Done:      make(chan struct{}),
 	}
 	s.addr = cfg.Listen
@@ -103,7 +115,14 @@ func New(cfg *config.Config, home, token string) *Server {
 	s.mcp.SetOAuth(s.broker, s.redirectURI)
 	s.builder = &builder.Builder{Home: home, MCP: s.mcp, Skills: s.skills, Callback: s.redirectURI}
 	s.agent = &agent.Agent{Cfg: cfg, Router: rt, Extra: s.extraTools, Skills: s.skills, Auth: s.mcp,
-		Suggest: func() bool { return s.set.Get().SuggestTools }}
+		Suggest:    func() bool { return s.set.Get().SuggestTools },
+		TeamTools:  s.teamTools,
+		TeamPrompt: s.teamPrompt,
+		BeforeFinish: s.teamNudge,
+		FileTools: func(ws string) []tools.Tool {
+			list, _ := tools.LoadFileTools(config.ToolsDir(home), ws)
+			return list
+		}}
 	cat.Warm() // start looking for models right away: Ollama, Gemini, ...
 	return s
 }
@@ -168,6 +187,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sessions/{id}", s.handleGetSession)
 	mux.HandleFunc("POST /api/sessions/{id}/settings", s.handleSettings)
 	mux.HandleFunc("POST /api/sessions/{id}/messages", s.handleSend)
+	mux.HandleFunc("GET /api/sessions/{id}/ultra", s.handleUltraInfo)
 	mux.HandleFunc("POST /api/approvals/{id}", s.handleApproval)
 	mux.HandleFunc("POST /api/compare", s.handleCompare)
 	mux.HandleFunc("POST /api/processes/{name}/{action}", s.handleProcess)
@@ -431,7 +451,29 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 400, fmt.Sprintf("mode %q is not configured", *req.Mode))
 			return
 		}
+	}
+	if err := s.ultraSettings(sess, req); err != nil {
+		httpErr(w, 409, err.Error())
+		return
+	}
+	var members []ultra.Member
+	if len(req.Team) > 0 {
+		var err error
+		if members, err = s.buildTeam(r.Context(), sess, req.Team); err != nil {
+			httpErr(w, 400, err.Error())
+			return
+		}
+	}
+	if req.Mode != nil {
+		if *req.Mode == ultra.ModeName && sess.Mode != ultra.ModeName {
+			sess.PrevMode = sess.Mode
+		} else if *req.Mode != ultra.ModeName && sess.Mode == ultra.ModeName {
+			s.leaveUltra(sess)
+		}
 		sess.Mode = *req.Mode
+		if sess.Mode != ultra.ModeName {
+			sess.PrevMode = ""
+		}
 	}
 	if req.Model != nil {
 		if *req.Model != "" && *req.Model != "auto" {
@@ -451,6 +493,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Agent != nil {
 		sess.Agent = *req.Agent
+		if !sess.Agent && sess.Mode == ultra.ModeName { // Ultra-Coding works only with the agent
+			s.leaveUltra(sess)
+		}
 	}
 	if req.Workspace != nil {
 		if fi, err := os.Stat(*req.Workspace); err != nil || !fi.IsDir() {
@@ -458,6 +503,13 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		sess.Workspace = *req.Workspace
+	}
+	if len(members) > 0 && sess.Mode == ultra.ModeName { // the team the user chose with the buttons
+		u := s.ultraFor(sess.ID)
+		s.mu.Lock()
+		u.members = members
+		s.mu.Unlock()
+		sess.Team = append([]string(nil), req.Team...)
 	}
 	_ = s.store.Save(sess)
 	writeJSON(w, 200, sessionInfo(sess, false))
@@ -488,7 +540,24 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	approve := func(ctx context.Context, ev proto.Event) string {
 		return s.waitApproval(ctx, out, ev)
 	}
+	if sess.Mode == ultra.ModeName && !sess.Agent { // a saved session came back without the agent
+		s.leaveUltra(sess)
+		out.send(proto.Event{Type: "notice", Kind: "info", Text: "Ultra-Coding works only with the agent, so the mode was switched back."})
+	}
+	if sess.Mode == ultra.ModeName {
+		s.handleUltra(r.Context(), sess, out, req.Text)
+		_ = s.store.Save(sess)
+		out.send(proto.Event{Type: "done"})
+		return
+	}
+	restoreAgent := false
+	if req.AskOnly && sess.Agent { // one turn without tools: the model asks, nothing is built yet
+		sess.Agent, restoreAgent = false, true
+	}
 	_ = s.agent.Run(r.Context(), sess, req.Text, s.set.Get().ShowThoughts, out.send, approve)
+	if restoreAgent {
+		sess.Agent = true
+	}
 	_ = s.store.Save(sess)
 	out.send(proto.Event{Type: "done"})
 }
