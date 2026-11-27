@@ -1,0 +1,431 @@
+diff -ruN orig2/relay/CHANGELOG.md relay/CHANGELOG.md
+--- orig2/relay/CHANGELOG.md	2026-11-26 19:23:31.000000000 +0000
++++ relay/CHANGELOG.md	2026-11-27 10:02:04.818932488 +0000
+@@ -1,3 +1,10 @@
++## 0.4.5 — Live activity, non-critical retries, model search
++
++- Ultra-Coding now shows the Team Leader's own work (reading or editing files, running a command, ...) live, as a `WORKING` activity line, instead of staying silent between delegations. `team_roster` checks are still not shown; they carry nothing worth reading.
++- A member call that fails on a plain connection problem or a provider hiccup ("overloaded") is retried automatically with the same member, with a short backoff (`RETRY` activity line), instead of immediately ending the request. A rate limit, a missing key, a billing problem or an auth failure is never retried — those still stop the whole request at once, as before. New `[ultra]` options: `max_retries` (default 2) and `retry_backoff_seconds` (default 2).
++- The Ultra-Coding model-selection list (`/team`) can now be filtered by typing, the same way `/models` works; esc or choosing a model clears the search text.
++- The `ultracode` label in the header now animates its colour gradient (it used to be a fixed rainbow per letter, with no movement over time).
++
+ ## Unreleased — Ultra-Coding refinements
+ 
+ - Ultra palette now transitions through the Small/Medium/Hard colours: green → purple → red → green; Maximum's rainbow is excluded.
+diff -ruN orig2/relay/docs/ULTRA_CODING.md relay/docs/ULTRA_CODING.md
+--- orig2/relay/docs/ULTRA_CODING.md	2026-11-26 19:23:31.000000000 +0000
++++ relay/docs/ULTRA_CODING.md	2026-11-27 13:55:42.767012944 +0000
+@@ -8,7 +8,7 @@
+ 
+ 1. **The warning** about tokens and money: buttons **Agree** and **Cancel**. If the agent is off it is switched on when the team is ready.
+ 2. **How many models help the leader**: buttons from 2 to 8. The leader is not counted: 2 means the leader and 2 more models. The list ends at the number that your usable models can fill.
+-3. **Each model**: one list per place in the team, with the provider and the cost (free = runs on this computer, paid = a price is known, price unknown). The leader and the models already chosen are not offered. Relay does not rank or suggest anything.
++3. **Each model**: one list per place in the team, with the provider and the cost (free = runs on this computer, paid = a price is known, price unknown). The leader and the models already chosen are not offered. Relay does not rank or suggest anything. Type to filter the list, the same way `/models` works; `esc` or picking a model clears what you typed.
+ 4. **Colour transition.** The previous theme smoothly blends into the stable Ultra palette. There is no burst, mascot reaction, or continuously shifting Ultra background.
+ 5. You say what to do. Every message in this mode is a task for the team.
+ 
+@@ -24,7 +24,7 @@
+ 
+ ## Team activity and PLAN.md
+ 
+-The terminal shows a compact, colour-coded activity feed: PLAN (leader planning), TASK (assignment), CALL (member call), RESULT (member response), REVIEW (leader verification), and FAILED (member/provider failure). These are execution events, not model thoughts. Private reasoning, raw tool arguments and member transcripts remain hidden. The user sees necessary approval/authentication prompts, the typed activity feed, one final integrated answer, or a failure notice with the member-specific reason when available.
++The terminal shows a compact, colour-coded activity feed, live as it happens: PLAN (leader planning), WORKING (the leader using one of its own tools between delegations — reading or editing a file, running a command), TASK (assignment), CALL (member call), RETRY (a member call being tried again after a non-critical hiccup), RESULT (member response), REVIEW (leader verification), and FAILED (member/provider failure that ended the request). These are execution events, not model thoughts. Private reasoning, raw tool arguments and member transcripts remain hidden. The user sees necessary approval/authentication prompts, the typed activity feed, one final integrated answer, or a failure notice with the member-specific reason when available.
+ 
+ At the start of a task Relay creates PLAN.md in the session workspace root. The leader is instructed to write the milestone plan there before delegating; Relay appends assignment, call, result, review and final status events as the run proceeds. Existing file contents written by the leader are preserved when Relay appends activity. Members' tokens and cost are included in session totals.
+ 
+@@ -38,7 +38,7 @@
+ 
+ The leader (the model you chose, or the first of the `hard` chain with `auto`) is strictly the planner, reviewer and integrator. It assigns substantive work with `team_delegate` or `team_delegate_parallel`, waits for responses, checks them, resolves contradictions and assembles one final answer. It must not take over a member's assigned role or recreate a missing deliverable.
+ 
+-A member receives one task and the context the leader wrote (cut to a limit), and answers in text. If it cannot complete the task, it must start its response with `UNABLE:`. It has no tools, does not see the conversation, cannot change the team or give tasks to others. The leader cannot give a task to itself. If any member fails, times out, returns an empty answer or is unavailable, the entire request stops immediately. Parallel calls are cancelled where possible. The leader must not replace the failed member, reassign its work, or continue with a smaller team.
++A member receives one task and the context the leader wrote (cut to a limit), and answers in text. If it cannot complete the task, it must start its response with `UNABLE:`. It has no tools, does not see the conversation, cannot change the team or give tasks to others. The leader cannot give a task to itself. A call that fails on a plain connection problem or a provider hiccup ("overloaded") is retried automatically with the same member, a few times with a short wait between tries (`max_retries`, `retry_backoff_seconds` below) — this is infrastructure, not something the leader asks for or can see. A rate limit, a missing key, a billing problem, an auth failure, a timeout, an empty answer, or a member that is still unavailable after those retries stops the entire request immediately. Parallel calls are cancelled where possible. The leader must not replace the failed member, reassign its work, continue with a smaller team, or retry a member itself.
+ 
+ ## Limits (`[ultra]` in config.toml)
+ 
+@@ -50,6 +50,8 @@
+ | `max_tokens` | 400000 | in + out tokens of all members |
+ | `budget_usd` | 5 | spending of the team; 0 = none; only models with a price count |
+ | `timeout_minutes` | 20 | the whole request |
++| `max_retries` | 2 | extra tries for a member call after a non-critical failure (never for a rate limit, a missing key, a billing problem or an auth failure) |
++| `retry_backoff_seconds` | 2 | wait before the first retry; grows a little with each one |
+ 
+ When a team limit is reached, the request stops without solo fallback and is reported as partially completed. `esc` stops outstanding calls. Cost counts only models with `price_in` / `price_out` in `config.toml`; for others the token limit is the control.
+ 
+diff -ruN orig2/relay/internal/config/config.go relay/internal/config/config.go
+--- orig2/relay/internal/config/config.go	2026-11-26 15:03:32.000000000 +0000
++++ relay/internal/config/config.go	2026-11-27 07:03:08.572415762 +0000
+@@ -30,6 +30,13 @@
+ 	MaxTokens      int      `toml:"max_tokens"`      // tokens of all members together in one request (default 400000)
+ 	BudgetUSD      *float64 `toml:"budget_usd"`      // spending limit for the team in one request; 0 = none (default 5)
+ 	TimeoutMinutes int      `toml:"timeout_minutes"` // the whole request (default 20)
++	// MaxRetries: extra tries after a non-critical failure of a member (a bad connection, a
++	// provider hiccup) before it counts as down (default 2). A rate limit, a missing key or
++	// an auth problem is never retried, however high this is set.
++	MaxRetries int `toml:"max_retries"`
++	// RetryBackoffSeconds: the wait before the first retry; it grows a little with each one
++	// (default 2).
++	RetryBackoffSeconds int `toml:"retry_backoff_seconds"`
+ }
+ 
+ type Provider struct {
+@@ -364,6 +371,12 @@
+ 	if u.TimeoutMinutes <= 0 {
+ 		u.TimeoutMinutes = 20
+ 	}
++	if u.MaxRetries <= 0 {
++		u.MaxRetries = 2
++	}
++	if u.RetryBackoffSeconds <= 0 {
++		u.RetryBackoffSeconds = 2
++	}
+ }
+ 
+ func validMode(name string) bool {
+diff -ruN orig2/relay/internal/proto/proto.go relay/internal/proto/proto.go
+--- orig2/relay/internal/proto/proto.go	2026-11-26 19:23:31.000000000 +0000
++++ relay/internal/proto/proto.go	2026-11-27 07:04:31.244991020 +0000
+@@ -9,7 +9,7 @@
+ 	"relay/internal/settings"
+ )
+ 
+-const Version = "0.4.4"
++const Version = "0.4.5"
+ 
+ // UltraWarning is shown before Ultra-Coding is switched on.
+ const UltraWarning = "Ultra-Coding sends one task to several models at once and the leader reads all of their answers. " +
+diff -ruN orig2/relay/internal/server/ultra.go relay/internal/server/ultra.go
+--- orig2/relay/internal/server/ultra.go	2026-11-26 19:23:31.000000000 +0000
++++ relay/internal/server/ultra.go	2026-11-27 07:03:34.922732650 +0000
+@@ -191,6 +191,8 @@
+ 	lim := ultra.DefaultLimits()
+ 	lim.MaxDelegations, lim.MaxParallel, lim.MaxTokens = u.MaxDelegations, u.MaxParallel, u.MaxTokens
+ 	lim.Timeout = time.Duration(u.TimeoutMinutes) * time.Minute
++	lim.MaxRetries = u.MaxRetries
++	lim.RetryBackoff = time.Duration(u.RetryBackoffSeconds) * time.Second
+ 	if u.BudgetUSD != nil {
+ 		lim.MaxCostUSD = *u.BudgetUSD
+ 	}
+@@ -362,7 +364,8 @@
+ 				out.send(ev)
+ 			}
+ 		case "tool_call":
+-			if ev.Tool == "team_delegate" || ev.Tool == "team_delegate_parallel" {
++			switch ev.Tool {
++			case "team_delegate", "team_delegate_parallel":
+ 				var payload struct {
+ 					Member string `json:"member"`
+ 					Task   string `json:"task"`
+@@ -382,6 +385,18 @@
+ 					out.send(proto.Event{Type: "team_activity", Kind: "task", Model: payload.Member, Text: payload.Task})
+ 					planWrite("TASK assigned to " + payload.Member + " · " + payload.Task)
+ 				}
++			case "team_roster":
++				// just the leader checking its own team state: not worth a line in the feed
++			default:
++				// The leader's own work between delegations (reading or editing files, running a
++				// command, ...) used to stay fully silent until the next delegation, which looked like
++				// nothing was happening. Show it live, the same way a member's call is shown.
++				detail := ev.Desc
++				if detail == "" {
++					detail = ev.Tool
++				}
++				out.send(proto.Event{Type: "team_activity", Kind: "working", Model: leader, Text: detail})
++				planWrite("WORKING · " + leader + " · " + detail)
+ 			}
+ 		}
+ 	}
+diff -ruN orig2/relay/internal/tui/model.go relay/internal/tui/model.go
+--- orig2/relay/internal/tui/model.go	2026-11-26 15:04:30.000000000 +0000
++++ relay/internal/tui/model.go	2026-11-27 07:03:25.267417585 +0000
+@@ -601,6 +601,9 @@
+ 	case "team_activity":
+ 		m.entries = append(m.entries, entry{kind: eTeamActivity, activity: ev.Kind, model: ev.Model, text: ev.Text})
+ 		m.scroll = 0
++		if ev.Kind == "retry" {
++			m.mc.react("noticed", 2*time.Second, "Network hiccup, retrying")
++		}
+ 
+ 	case "notice":
+ 		m.addNotice(ev.Text)
+diff -ruN orig2/relay/internal/tui/overlay.go relay/internal/tui/overlay.go
+--- orig2/relay/internal/tui/overlay.go	2026-11-26 15:03:32.000000000 +0000
++++ relay/internal/tui/overlay.go	2026-11-27 07:03:58.724147467 +0000
+@@ -95,7 +95,8 @@
+ func (m model) active(w int, st styles) (activeList, bool) {
+ 	switch {
+ 	case m.ov.kind != ovNone:
+-		a := activeList{kind: "overlay", items: m.ov.items, sel: min(m.ov.sel, max(0, len(m.ov.items)-1))}
++		items := m.overlayItems()
++		a := activeList{kind: "overlay", items: items, sel: min(m.ov.sel, max(0, len(items)-1))}
+ 		switch m.ov.kind {
+ 		case ovSessions:
+ 			a.head = fmt.Sprintf("sessions %d/%d · ↑↓ select · enter open · click a row · esc close", a.sel+1, len(a.items))
+@@ -103,6 +104,9 @@
+ 			a.head = fmt.Sprintf("running %d/%d · ↑↓ select · enter stop · click a row · esc close", a.sel+1, len(a.items))
+ 		case ovUltraWarn, ovUltraSize, ovUltraModel:
+ 			a.head = m.ov.head
++			if m.ov.kind == ovUltraModel {
++				a.empty = "no models match"
++			}
+ 			if m.ov.text != "" {
+ 				for _, l := range wrapText(m.ov.text, max(20, w-2)) {
+ 					a.note = append(a.note, st.dim.Render("  "+l))
+@@ -131,6 +135,35 @@
+ 	return activeList{}, false
+ }
+ 
++// overlayItems is the list of the open overlay, filtered by whatever is typed in the input line.
++// Only the Ultra-Coding model step supports this (like /models); the short warning and size
++// lists do not need it and keep taking every key for navigation.
++func (m model) overlayItems() []pickItem {
++	if m.ov.kind != ovUltraModel {
++		return m.ov.items
++	}
++	words := strings.Fields(strings.ToLower(strings.TrimSpace(m.input.Value())))
++	if len(words) == 0 {
++		return m.ov.items
++	}
++	match := func(text string) bool {
++		text = strings.ToLower(text)
++		for _, w := range words {
++			if !strings.Contains(text, w) {
++				return false
++			}
++		}
++		return true
++	}
++	var out []pickItem
++	for _, it := range m.ov.items {
++		if match(it.label() + " " + it.desc) {
++			out = append(out, it)
++		}
++	}
++	return out
++}
++
+ // overlayLines draws the active list for the view; nil if there is none.
+ func (m model) overlayLines(w, maxH int, st styles) []string {
+ 	a, ok := m.active(w, st)
+@@ -154,16 +187,19 @@
+ 	if m.ov.kind == ovNone {
+ 		return false, nil
+ 	}
+-	n := len(m.ov.items)
++	searchable := m.ov.kind == ovUltraModel // like /models: typing filters the list
++	n := len(m.overlayItems())
+ 	switch key {
+ 	case "up":
+ 		if n > 0 {
+ 			m.ov.sel = (m.ov.sel + n - 1) % n
+ 		}
++		return true, nil
+ 	case "down":
+ 		if n > 0 {
+ 			m.ov.sel = (m.ov.sel + 1) % n
+ 		}
++		return true, nil
+ 	case "enter":
+ 		return true, m.chooseOverlay()
+ 	case "esc":
+@@ -171,6 +207,13 @@
+ 			m.ultraCancel("Ultra-Coding cancelled. Nothing was changed.")
+ 		}
+ 		m.ov = overlay{}
++		if searchable {
++			m.input.SetValue("") // the search text belongs to this step only
++		}
++		return true, nil
++	}
++	if searchable {
++		return false, nil // let the key reach the input line below: typing filters the list
+ 	}
+ 	return true, nil
+ }
+@@ -197,12 +240,16 @@
+ 
+ // chooseOverlay acts on the selected row of a list opened by a command.
+ func (m *model) chooseOverlay() tea.Cmd {
++	items := m.overlayItems() // compute before the overlay (and its filter) is cleared
+ 	o := m.ov
+ 	m.ov = overlay{}
+-	if o.sel < 0 || o.sel >= len(o.items) || m.cl == nil {
++	if o.kind == ovUltraModel {
++		m.input.SetValue("") // the search text belongs to this step only
++	}
++	if o.sel < 0 || o.sel >= len(items) || m.cl == nil {
+ 		return nil
+ 	}
+-	it := o.items[o.sel]
++	it := items[o.sel]
+ 	switch o.kind {
+ 	case ovSessions:
+ 		return loadCmd(m.cl, it.id, m.cwd)
+diff -ruN orig2/relay/internal/tui/picker.go relay/internal/tui/picker.go
+--- orig2/relay/internal/tui/picker.go	2026-11-26 15:03:32.000000000 +0000
++++ relay/internal/tui/picker.go	2026-11-27 07:04:03.881184504 +0000
+@@ -137,6 +137,9 @@
+ 	if cur == prev {
+ 		return nil
+ 	}
++	if m.ov.kind == ovUltraModel {
++		m.ov.sel = 0 // the typed filter changed: start again at the top of the matches
++	}
+ 	m.pickSel = 0
+ 	m.pickClosedAt = ""
+ 	filter, ok := pickerQuery(cur)
+diff -ruN orig2/relay/internal/tui/ultra.go relay/internal/tui/ultra.go
+--- orig2/relay/internal/tui/ultra.go	2026-11-26 15:03:32.000000000 +0000
++++ relay/internal/tui/ultra.go	2026-11-27 07:04:29.289573531 +0000
+@@ -72,7 +72,9 @@
+ 	return b.String()
+ }
+ 
+-// ultraLabel uses the same green -> purple -> red palette as the Ultra theme.
++// ultraLabel uses the same green -> purple -> red palette as the Ultra theme. The gradient itself
++// moves along the word as m.frame advances (the same clock that drives the header's redraw), so it
++// visibly flows instead of sitting at one fixed color per letter.
+ func (m model) ultraLabel() string {
+ 	const label = "ultracode"
+ 	var b strings.Builder
+@@ -82,7 +84,7 @@
+ 		if len(runes) > 1 {
+ 			position = i * 239 / (len(runes) - 1)
+ 		}
+-		color := ultraPaletteColor(position)
++		color := ultraPaletteColor(position + m.frame)
+ 		b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Bold(true).Render(string(r)))
+ 	}
+ 	return b.String()
+diff -ruN orig2/relay/internal/tui/ultraflow.go relay/internal/tui/ultraflow.go
+--- orig2/relay/internal/tui/ultraflow.go	2026-11-26 15:03:32.000000000 +0000
++++ relay/internal/tui/ultraflow.go	2026-11-27 07:04:23.431512002 +0000
+@@ -162,7 +162,7 @@
+ 	}
+ 	m.ov = overlay{
+ 		kind:  ovUltraModel,
+-		head:  fmt.Sprintf("Ultra-Coding · model %d of %d · ↑↓ select · enter choose · click a row · esc cancel", len(f.chosen)+1, f.size),
++		head:  fmt.Sprintf("Ultra-Coding · model %d of %d · type to search · ↑↓ select · enter choose · esc cancel", len(f.chosen)+1, f.size),
+ 		text:  "Leader: " + lead + ". Already in the team: " + listOrNone(f.chosen),
+ 		items: items,
+ 	}
+diff -ruN orig2/relay/internal/tui/view.go relay/internal/tui/view.go
+--- orig2/relay/internal/tui/view.go	2026-11-26 15:04:30.000000000 +0000
++++ relay/internal/tui/view.go	2026-11-27 07:03:18.557059724 +0000
+@@ -189,6 +189,10 @@
+ 			label, style = "TASK", lipgloss.NewStyle().Foreground(lipgloss.Color("#A78BFA")).Bold(true)
+ 		case "call":
+ 			label, style = "CALL", lipgloss.NewStyle().Foreground(lipgloss.Color("#60A5FA"))
++		case "working":
++			label, style = "WORKING", lipgloss.NewStyle().Foreground(lipgloss.Color("#9CA3AF"))
++		case "retry":
++			label, style = "RETRY", lipgloss.NewStyle().Foreground(lipgloss.Color("#F5A524")).Bold(true)
+ 		case "result":
+ 			label, style = "RESULT", lipgloss.NewStyle().Foreground(lipgloss.Color("#67DD8A"))
+ 		case "review":
+diff -ruN orig2/relay/internal/ultra/team.go relay/internal/ultra/team.go
+--- orig2/relay/internal/ultra/team.go	2026-11-26 15:04:30.000000000 +0000
++++ relay/internal/ultra/team.go	2026-11-27 07:04:46.075851081 +0000
+@@ -11,6 +11,7 @@
+ 	"unicode/utf8"
+ 
+ 	"relay/internal/proto"
++	"relay/internal/provider"
+ )
+ 
+ // Limits bound everything the team may do in one request. All of them are enforced for the
+@@ -24,6 +25,11 @@
+ 	MaxContextChars int           // what the leader may send to a member in one call
+ 	MaxResultChars  int           // what comes back from a member
+ 	MaxOutputTokens int           // the answer of one member
++	// MaxRetries is how many extra times a member is called again after a non-critical
++	// failure (a bad connection, a provider hiccup) before it counts as down. 0: no retry.
++	MaxRetries int
++	// RetryBackoff is the wait before the first retry; it grows a little with each one.
++	RetryBackoff time.Duration
+ }
+ 
+ // DefaultLimits are the limits used when config.toml says nothing.
+@@ -31,9 +37,40 @@
+ 	return Limits{
+ 		MaxDelegations: 12, MaxParallel: 3, MaxTokens: 400000, MaxCostUSD: 5,
+ 		Timeout: 20 * time.Minute, MaxContextChars: 24000, MaxResultChars: 12000, MaxOutputTokens: 4096,
++		MaxRetries: 2, RetryBackoff: 2 * time.Second,
+ 	}
+ }
+ 
++// transient reports whether err is worth trying again with the same member: a bad connection,
++// a timeout, a provider hiccup ("overloaded"). It is false for anything that will not go away by
++// itself — a rate limit, a missing key, a billing problem, a bad key — so Ultra-Coding stops at
++// once for those instead of burning the budget on retries that cannot succeed.
++func transient(err error) bool {
++	if err == nil || errors.Is(err, context.Canceled) {
++		return false
++	}
++	var pe *provider.Error
++	if !errors.As(err, &pe) {
++		return false // an error with no classification (e.g. "the model sent no answer") is not retried
++	}
++	if pe.RateLimited || pe.NoKey || pe.Auth || pe.Billing {
++		return false // critical: stop the whole request, do not spend retries on it
++	}
++	return pe.Retryable
++}
++
++// retryWait grows the wait a little with each attempt (1x, 1.6x, 2.2x, ...), capped at 30s.
++func retryWait(base time.Duration, attempt int) time.Duration {
++	if base <= 0 {
++		base = 2 * time.Second
++	}
++	w := time.Duration(float64(base) * (1 + float64(attempt-1)*0.6))
++	if maxWait := 30 * time.Second; w > maxWait {
++		w = maxWait
++	}
++	return w
++}
++
+ // CallResult is the answer of one member.
+ type CallResult struct {
+ 	Text    string
+@@ -203,13 +240,36 @@
+ 		cctx, cancel = context.WithTimeout(ctx, t.Limits.Timeout)
+ 		defer cancel()
+ 	}
+-	res, err := t.Call(cctx, m.ID, system, user)
+-	if err == nil && strings.TrimSpace(res.Text) == "" {
+-		err = errors.New("the model sent no answer")
+-	}
+-	if err == nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(res.Text)), "UNABLE:") {
+-		err = fmt.Errorf("the member reported that it could not complete the task: %s", short(res.Text, 180))
++
++	attempts := 1 + max(0, t.Limits.MaxRetries)
++	var res CallResult
++	for attempt := 1; attempt <= attempts; attempt++ {
++		res, err = t.Call(cctx, m.ID, system, user)
++		if err == nil && strings.TrimSpace(res.Text) == "" {
++			err = errors.New("the model sent no answer")
++		}
++		if err == nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(res.Text)), "UNABLE:") {
++			err = fmt.Errorf("the member reported that it could not complete the task: %s", short(res.Text, 180))
++		}
++		if err == nil || attempt >= attempts || ctx.Err() != nil || !transient(err) {
++			break
++		}
++		// A connection hiccup or a provider overload is not the member's fault and is not a
++		// reason to stop Ultra-Coding: wait a little and try the same member again. A rate
++		// limit, a missing key or an auth problem is not retried (see transient): it falls
++		// through and the member goes down below, as before.
++		wait := retryWait(t.Limits.RetryBackoff, attempt)
++		if t.OnActivity != nil {
++			t.OnActivity("retry", m.ID, fmt.Sprintf("Connection hiccup (%s); retrying in %s (attempt %d of %d)",
++				shortErr(err), wait.Round(time.Second), attempt+1, attempts))
++		}
++		select {
++		case <-time.After(wait):
++		case <-cctx.Done():
++			err = cctx.Err()
++		}
+ 	}
++
+ 	t.record(m, res, err)
+ 	if t.OnActivity != nil {
+ 		if err != nil {

@@ -95,7 +95,8 @@ func drawList(a activeList, w, maxH int, st styles) listDraw {
 func (m model) active(w int, st styles) (activeList, bool) {
 	switch {
 	case m.ov.kind != ovNone:
-		a := activeList{kind: "overlay", items: m.ov.items, sel: min(m.ov.sel, max(0, len(m.ov.items)-1))}
+		items := m.overlayItems()
+		a := activeList{kind: "overlay", items: items, sel: min(m.ov.sel, max(0, len(items)-1))}
 		switch m.ov.kind {
 		case ovSessions:
 			a.head = fmt.Sprintf("sessions %d/%d · ↑↓ select · enter open · click a row · esc close", a.sel+1, len(a.items))
@@ -103,6 +104,9 @@ func (m model) active(w int, st styles) (activeList, bool) {
 			a.head = fmt.Sprintf("running %d/%d · ↑↓ select · enter stop · click a row · esc close", a.sel+1, len(a.items))
 		case ovUltraWarn, ovUltraSize, ovUltraModel:
 			a.head = m.ov.head
+			if m.ov.kind == ovUltraModel {
+				a.empty = "no models match"
+			}
 			if m.ov.text != "" {
 				for _, l := range wrapText(m.ov.text, max(20, w-2)) {
 					a.note = append(a.note, st.dim.Render("  "+l))
@@ -131,6 +135,35 @@ func (m model) active(w int, st styles) (activeList, bool) {
 	return activeList{}, false
 }
 
+// overlayItems is the list of the open overlay, filtered by whatever is typed in the input line.
+// Only the Ultra-Coding model step supports this (like /models); the short warning and size
+// lists do not need it and keep taking every key for navigation.
+func (m model) overlayItems() []pickItem {
+	if m.ov.kind != ovUltraModel {
+		return m.ov.items
+	}
+	words := strings.Fields(strings.ToLower(strings.TrimSpace(m.input.Value())))
+	if len(words) == 0 {
+		return m.ov.items
+	}
+	match := func(text string) bool {
+		text = strings.ToLower(text)
+		for _, w := range words {
+			if !strings.Contains(text, w) {
+				return false
+			}
+		}
+		return true
+	}
+	var out []pickItem
+	for _, it := range m.ov.items {
+		if match(it.label() + " " + it.desc) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // overlayLines draws the active list for the view; nil if there is none.
 func (m model) overlayLines(w, maxH int, st styles) []string {
 	a, ok := m.active(w, st)
@@ -154,16 +187,19 @@ func (m *model) overlayKey(key string) (handled bool, cmd tea.Cmd) {
 	if m.ov.kind == ovNone {
 		return false, nil
 	}
-	n := len(m.ov.items)
+	searchable := m.ov.kind == ovUltraModel // like /models: typing filters the list
+	n := len(m.overlayItems())
 	switch key {
 	case "up":
 		if n > 0 {
 			m.ov.sel = (m.ov.sel + n - 1) % n
 		}
+		return true, nil
 	case "down":
 		if n > 0 {
 			m.ov.sel = (m.ov.sel + 1) % n
 		}
+		return true, nil
 	case "enter":
 		return true, m.chooseOverlay()
 	case "esc":
@@ -171,6 +207,13 @@ func (m *model) overlayKey(key string) (handled bool, cmd tea.Cmd) {
 			m.ultraCancel("Ultra-Coding cancelled. Nothing was changed.")
 		}
 		m.ov = overlay{}
+		if searchable {
+			m.input.SetValue("") // the search text belongs to this step only
+		}
+		return true, nil
+	}
+	if searchable {
+		return false, nil // let the key reach the input line below: typing filters the list
 	}
 	return true, nil
 }
@@ -197,12 +240,16 @@ func (m *model) decide(decision string) tea.Cmd {
 
 // chooseOverlay acts on the selected row of a list opened by a command.
 func (m *model) chooseOverlay() tea.Cmd {
+	items := m.overlayItems() // compute before the overlay (and its filter) is cleared
 	o := m.ov
 	m.ov = overlay{}
-	if o.sel < 0 || o.sel >= len(o.items) || m.cl == nil {
+	if o.kind == ovUltraModel {
+		m.input.SetValue("") // the search text belongs to this step only
+	}
+	if o.sel < 0 || o.sel >= len(items) || m.cl == nil {
 		return nil
 	}
-	it := o.items[o.sel]
+	it := items[o.sel]
 	switch o.kind {
 	case ovSessions:
 		return loadCmd(m.cl, it.id, m.cwd)

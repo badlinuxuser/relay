@@ -191,6 +191,8 @@ func (s *Server) ultraLimits() ultra.Limits {
 	lim := ultra.DefaultLimits()
 	lim.MaxDelegations, lim.MaxParallel, lim.MaxTokens = u.MaxDelegations, u.MaxParallel, u.MaxTokens
 	lim.Timeout = time.Duration(u.TimeoutMinutes) * time.Minute
+	lim.MaxRetries = u.MaxRetries
+	lim.RetryBackoff = time.Duration(u.RetryBackoffSeconds) * time.Second
 	if u.BudgetUSD != nil {
 		lim.MaxCostUSD = *u.BudgetUSD
 	}
@@ -362,7 +364,8 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 				out.send(ev)
 			}
 		case "tool_call":
-			if ev.Tool == "team_delegate" || ev.Tool == "team_delegate_parallel" {
+			switch ev.Tool {
+			case "team_delegate", "team_delegate_parallel":
 				var payload struct {
 					Member string `json:"member"`
 					Task   string `json:"task"`
@@ -382,6 +385,18 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 					out.send(proto.Event{Type: "team_activity", Kind: "task", Model: payload.Member, Text: payload.Task})
 					planWrite("TASK assigned to " + payload.Member + " · " + payload.Task)
 				}
+			case "team_roster":
+				// just the leader checking its own team state: not worth a line in the feed
+			default:
+				// The leader's own work between delegations (reading or editing files, running a
+				// command, ...) used to stay fully silent until the next delegation, which looked like
+				// nothing was happening. Show it live, the same way a member's call is shown.
+				detail := ev.Desc
+				if detail == "" {
+					detail = ev.Tool
+				}
+				out.send(proto.Event{Type: "team_activity", Kind: "working", Model: leader, Text: detail})
+				planWrite("WORKING · " + leader + " · " + detail)
 			}
 		}
 	}

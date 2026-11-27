@@ -137,6 +137,9 @@ func (m *model) syncPicker(prev string) tea.Cmd {
 	if cur == prev {
 		return nil
 	}
+	if m.ov.kind == ovUltraModel {
+		m.ov.sel = 0 // the typed filter changed: start again at the top of the matches
+	}
 	m.pickSel = 0
 	m.pickClosedAt = ""
 	filter, ok := pickerQuery(cur)

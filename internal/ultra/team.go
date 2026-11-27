@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"relay/internal/proto"
+	"relay/internal/provider"
 )
 
 // Limits bound everything the team may do in one request. All of them are enforced for the
@@ -24,6 +25,11 @@ type Limits struct {
 	MaxContextChars int           // what the leader may send to a member in one call
 	MaxResultChars  int           // what comes back from a member
 	MaxOutputTokens int           // the answer of one member
+	// MaxRetries is how many extra times a member is called again after a non-critical
+	// failure (a bad connection, a provider hiccup) before it counts as down. 0: no retry.
+	MaxRetries int
+	// RetryBackoff is the wait before the first retry; it grows a little with each one.
+	RetryBackoff time.Duration
 }
 
 // DefaultLimits are the limits used when config.toml says nothing.
@@ -31,7 +37,38 @@ func DefaultLimits() Limits {
 	return Limits{
 		MaxDelegations: 12, MaxParallel: 3, MaxTokens: 400000, MaxCostUSD: 5,
 		Timeout: 20 * time.Minute, MaxContextChars: 24000, MaxResultChars: 12000, MaxOutputTokens: 4096,
+		MaxRetries: 2, RetryBackoff: 2 * time.Second,
 	}
+}
+
+// transient reports whether err is worth trying again with the same member: a bad connection,
+// a timeout, a provider hiccup ("overloaded"). It is false for anything that will not go away by
+// itself — a rate limit, a missing key, a billing problem, a bad key — so Ultra-Coding stops at
+// once for those instead of burning the budget on retries that cannot succeed.
+func transient(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var pe *provider.Error
+	if !errors.As(err, &pe) {
+		return false // an error with no classification (e.g. "the model sent no answer") is not retried
+	}
+	if pe.RateLimited || pe.NoKey || pe.Auth || pe.Billing {
+		return false // critical: stop the whole request, do not spend retries on it
+	}
+	return pe.Retryable
+}
+
+// retryWait grows the wait a little with each attempt (1x, 1.6x, 2.2x, ...), capped at 30s.
+func retryWait(base time.Duration, attempt int) time.Duration {
+	if base <= 0 {
+		base = 2 * time.Second
+	}
+	w := time.Duration(float64(base) * (1 + float64(attempt-1)*0.6))
+	if maxWait := 30 * time.Second; w > maxWait {
+		w = maxWait
+	}
+	return w
 }
 
 // CallResult is the answer of one member.
@@ -203,13 +240,36 @@ func (t *Team) Delegate(ctx context.Context, ref, role, task, extra string) (str
 		cctx, cancel = context.WithTimeout(ctx, t.Limits.Timeout)
 		defer cancel()
 	}
-	res, err := t.Call(cctx, m.ID, system, user)
-	if err == nil && strings.TrimSpace(res.Text) == "" {
-		err = errors.New("the model sent no answer")
+
+	attempts := 1 + max(0, t.Limits.MaxRetries)
+	var res CallResult
+	for attempt := 1; attempt <= attempts; attempt++ {
+		res, err = t.Call(cctx, m.ID, system, user)
+		if err == nil && strings.TrimSpace(res.Text) == "" {
+			err = errors.New("the model sent no answer")
+		}
+		if err == nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(res.Text)), "UNABLE:") {
+			err = fmt.Errorf("the member reported that it could not complete the task: %s", short(res.Text, 180))
+		}
+		if err == nil || attempt >= attempts || ctx.Err() != nil || !transient(err) {
+			break
+		}
+		// A connection hiccup or a provider overload is not the member's fault and is not a
+		// reason to stop Ultra-Coding: wait a little and try the same member again. A rate
+		// limit, a missing key or an auth problem is not retried (see transient): it falls
+		// through and the member goes down below, as before.
+		wait := retryWait(t.Limits.RetryBackoff, attempt)
+		if t.OnActivity != nil {
+			t.OnActivity("retry", m.ID, fmt.Sprintf("Connection hiccup (%s); retrying in %s (attempt %d of %d)",
+				shortErr(err), wait.Round(time.Second), attempt+1, attempts))
+		}
+		select {
+		case <-time.After(wait):
+		case <-cctx.Done():
+			err = cctx.Err()
+		}
 	}
-	if err == nil && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(res.Text)), "UNABLE:") {
-		err = fmt.Errorf("the member reported that it could not complete the task: %s", short(res.Text, 180))
-	}
+
 	t.record(m, res, err)
 	if t.OnActivity != nil {
 		if err != nil {

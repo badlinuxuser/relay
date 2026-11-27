@@ -162,7 +162,7 @@ func (m *model) ultraAskModel() tea.Cmd {
 	}
 	m.ov = overlay{
 		kind:  ovUltraModel,
-		head:  fmt.Sprintf("Ultra-Coding · model %d of %d · ↑↓ select · enter choose · click a row · esc cancel", len(f.chosen)+1, f.size),
+		head:  fmt.Sprintf("Ultra-Coding · model %d of %d · type to search · ↑↓ select · enter choose · esc cancel", len(f.chosen)+1, f.size),
 		text:  "Leader: " + lead + ". Already in the team: " + listOrNone(f.chosen),
 		items: items,
 	}

@@ -189,6 +189,10 @@ func renderEntry(e entry, w int, st styles) []string {
 			label, style = "TASK", lipgloss.NewStyle().Foreground(lipgloss.Color("#A78BFA")).Bold(true)
 		case "call":
 			label, style = "CALL", lipgloss.NewStyle().Foreground(lipgloss.Color("#60A5FA"))
+		case "working":
+			label, style = "WORKING", lipgloss.NewStyle().Foreground(lipgloss.Color("#9CA3AF"))
+		case "retry":
+			label, style = "RETRY", lipgloss.NewStyle().Foreground(lipgloss.Color("#F5A524")).Bold(true)
 		case "result":
 			label, style = "RESULT", lipgloss.NewStyle().Foreground(lipgloss.Color("#67DD8A"))
 		case "review":

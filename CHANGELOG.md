@@ -1,3 +1,10 @@
+## 0.4.5 — Live activity, non-critical retries, model search
+
+- Ultra-Coding now shows the Team Leader's own work (reading or editing files, running a command, ...) live, as a `WORKING` activity line, instead of staying silent between delegations. `team_roster` checks are still not shown; they carry nothing worth reading.
+- A member call that fails on a plain connection problem or a provider hiccup ("overloaded") is retried automatically with the same member, with a short backoff (`RETRY` activity line), instead of immediately ending the request. A rate limit, a missing key, a billing problem or an auth failure is never retried — those still stop the whole request at once, as before. New `[ultra]` options: `max_retries` (default 2) and `retry_backoff_seconds` (default 2).
+- The Ultra-Coding model-selection list (`/team`) can now be filtered by typing, the same way `/models` works; esc or choosing a model clears the search text.
+- The `ultracode` label in the header now animates its colour gradient (it used to be a fixed rainbow per letter, with no movement over time).
+
 ## Unreleased — Ultra-Coding refinements
 
 - Ultra palette now transitions through the Small/Medium/Hard colours: green → purple → red → green; Maximum's rainbow is excluded.

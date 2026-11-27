@@ -9,7 +9,7 @@ import (
 	"relay/internal/settings"
 )
 
-const Version = "0.4.4"
+const Version = "0.4.5"
 
 // UltraWarning is shown before Ultra-Coding is switched on.
 const UltraWarning = "Ultra-Coding sends one task to several models at once and the leader reads all of their answers. " +

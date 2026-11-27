@@ -72,7 +72,9 @@ func spectrumTextU(s string, frame int, speed float64, bold, underline bool) str
 	return b.String()
 }
 
-// ultraLabel uses the same green -> purple -> red palette as the Ultra theme.
+// ultraLabel uses the same green -> purple -> red palette as the Ultra theme. The gradient itself
+// moves along the word as m.frame advances (the same clock that drives the header's redraw), so it
+// visibly flows instead of sitting at one fixed color per letter.
 func (m model) ultraLabel() string {
 	const label = "ultracode"
 	var b strings.Builder
@@ -82,7 +84,7 @@ func (m model) ultraLabel() string {
 		if len(runes) > 1 {
 			position = i * 239 / (len(runes) - 1)
 		}
-		color := ultraPaletteColor(position)
+		color := ultraPaletteColor(position + m.frame)
 		b.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color(color)).Bold(true).Render(string(r)))
 	}
 	return b.String()

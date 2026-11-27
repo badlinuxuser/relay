@@ -601,6 +601,9 @@ func (m *model) handleEvent(ev proto.Event) {
 	case "team_activity":
 		m.entries = append(m.entries, entry{kind: eTeamActivity, activity: ev.Kind, model: ev.Model, text: ev.Text})
 		m.scroll = 0
+		if ev.Kind == "retry" {
+			m.mc.react("noticed", 2*time.Second, "Network hiccup, retrying")
+		}
 
 	case "notice":
 		m.addNotice(ev.Text)

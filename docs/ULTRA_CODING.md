@@ -8,7 +8,7 @@ Three ways that do the same: `/mode ultracode`, the **ULTRA-CODE** button under 
 
 1. **The warning** about tokens and money: buttons **Agree** and **Cancel**. If the agent is off it is switched on when the team is ready.
 2. **How many models help the leader**: buttons from 2 to 8. The leader is not counted: 2 means the leader and 2 more models. The list ends at the number that your usable models can fill.
-3. **Each model**: one list per place in the team, with the provider and the cost (free = runs on this computer, paid = a price is known, price unknown). The leader and the models already chosen are not offered. Relay does not rank or suggest anything.
+3. **Each model**: one list per place in the team, with the provider and the cost (free = runs on this computer, paid = a price is known, price unknown). The leader and the models already chosen are not offered. Relay does not rank or suggest anything. Type to filter the list, the same way `/models` works; `esc` or picking a model clears what you typed.
 4. **Colour transition.** The previous theme smoothly blends into the stable Ultra palette. There is no burst, mascot reaction, or continuously shifting Ultra background.
 5. You say what to do. Every message in this mode is a task for the team.
 
@@ -24,7 +24,7 @@ If the leader is about to give its final answer without having delegated work, R
 
 ## Team activity and PLAN.md
 
-The terminal shows a compact, colour-coded activity feed: PLAN (leader planning), TASK (assignment), CALL (member call), RESULT (member response), REVIEW (leader verification), and FAILED (member/provider failure). These are execution events, not model thoughts. Private reasoning, raw tool arguments and member transcripts remain hidden. The user sees necessary approval/authentication prompts, the typed activity feed, one final integrated answer, or a failure notice with the member-specific reason when available.
+The terminal shows a compact, colour-coded activity feed, live as it happens: PLAN (leader planning), WORKING (the leader using one of its own tools between delegations — reading or editing a file, running a command), TASK (assignment), CALL (member call), RETRY (a member call being tried again after a non-critical hiccup), RESULT (member response), REVIEW (leader verification), and FAILED (member/provider failure that ended the request). These are execution events, not model thoughts. Private reasoning, raw tool arguments and member transcripts remain hidden. The user sees necessary approval/authentication prompts, the typed activity feed, one final integrated answer, or a failure notice with the member-specific reason when available.
 
 At the start of a task Relay creates PLAN.md in the session workspace root. The leader is instructed to write the milestone plan there before delegating; Relay appends assignment, call, result, review and final status events as the run proceeds. Existing file contents written by the leader are preserved when Relay appends activity. Members' tokens and cost are included in session totals.
 
@@ -38,7 +38,7 @@ The user's wording does not change the team contract: even if the user says "you
 
 The leader (the model you chose, or the first of the `hard` chain with `auto`) is strictly the planner, reviewer and integrator. It assigns substantive work with `team_delegate` or `team_delegate_parallel`, waits for responses, checks them, resolves contradictions and assembles one final answer. It must not take over a member's assigned role or recreate a missing deliverable.
 
-A member receives one task and the context the leader wrote (cut to a limit), and answers in text. If it cannot complete the task, it must start its response with `UNABLE:`. It has no tools, does not see the conversation, cannot change the team or give tasks to others. The leader cannot give a task to itself. If any member fails, times out, returns an empty answer or is unavailable, the entire request stops immediately. Parallel calls are cancelled where possible. The leader must not replace the failed member, reassign its work, or continue with a smaller team.
+A member receives one task and the context the leader wrote (cut to a limit), and answers in text. If it cannot complete the task, it must start its response with `UNABLE:`. It has no tools, does not see the conversation, cannot change the team or give tasks to others. The leader cannot give a task to itself. A call that fails on a plain connection problem or a provider hiccup ("overloaded") is retried automatically with the same member, a few times with a short wait between tries (`max_retries`, `retry_backoff_seconds` below) — this is infrastructure, not something the leader asks for or can see. A rate limit, a missing key, a billing problem, an auth failure, a timeout, an empty answer, or a member that is still unavailable after those retries stops the entire request immediately. Parallel calls are cancelled where possible. The leader must not replace the failed member, reassign its work, continue with a smaller team, or retry a member itself.
 
 ## Limits (`[ultra]` in config.toml)
 
@@ -50,6 +50,8 @@ A member receives one task and the context the leader wrote (cut to a limit), an
 | `max_tokens` | 400000 | in + out tokens of all members |
 | `budget_usd` | 5 | spending of the team; 0 = none; only models with a price count |
 | `timeout_minutes` | 20 | the whole request |
+| `max_retries` | 2 | extra tries for a member call after a non-critical failure (never for a rate limit, a missing key, a billing problem or an auth failure) |
+| `retry_backoff_seconds` | 2 | wait before the first retry; grows a little with each one |
 
 When a team limit is reached, the request stops without solo fallback and is reported as partially completed. `esc` stops outstanding calls. Cost counts only models with `price_in` / `price_out` in `config.toml`; for others the token limit is the control.
 

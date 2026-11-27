@@ -30,6 +30,13 @@ type Ultra struct {
 	MaxTokens      int      `toml:"max_tokens"`      // tokens of all members together in one request (default 400000)
 	BudgetUSD      *float64 `toml:"budget_usd"`      // spending limit for the team in one request; 0 = none (default 5)
 	TimeoutMinutes int      `toml:"timeout_minutes"` // the whole request (default 20)
+	// MaxRetries: extra tries after a non-critical failure of a member (a bad connection, a
+	// provider hiccup) before it counts as down (default 2). A rate limit, a missing key or
+	// an auth problem is never retried, however high this is set.
+	MaxRetries int `toml:"max_retries"`
+	// RetryBackoffSeconds: the wait before the first retry; it grows a little with each one
+	// (default 2).
+	RetryBackoffSeconds int `toml:"retry_backoff_seconds"`
 }
 
 type Provider struct {
@@ -363,6 +370,12 @@ func (u *Ultra) fill() {
 	}
 	if u.TimeoutMinutes <= 0 {
 		u.TimeoutMinutes = 20
+	}
+	if u.MaxRetries <= 0 {
+		u.MaxRetries = 2
+	}
+	if u.RetryBackoffSeconds <= 0 {
+		u.RetryBackoffSeconds = 2
 	}
 }
 
