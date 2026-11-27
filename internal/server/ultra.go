@@ -285,7 +285,13 @@ func ultraPlan(sess *session.Session, task string) (func(string), error) {
 		"### Execution log\\n\\n" +
 		"- Team run started; awaiting leader plan and delegation\\n"
 	if existing, err := os.ReadFile(path); err == nil {
-		content = strings.TrimRight(string(existing), "\\n") + "\\n\\n---\\n\\n" + content
+		current := string(existing)
+		taskHeading := "## Task: " + strings.TrimSpace(task) + "\\n"
+		if strings.Contains(current, taskHeading) {
+			content = strings.TrimRight(current, "\\n") + "\\n- Retry/continuation started: " + time.Now().Format(time.RFC3339) + "\\n"
+		} else {
+			content = strings.TrimRight(current, "\\n") + "\\n\\n---\\n\\n" + content
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("cannot read existing PLAN.md: %w", err)
 	}
@@ -447,6 +453,8 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 	}
 	if usage.Failed > 0 {
 		failureText = "UltraCode stopped because a required team member failed. " + reportText + ". The leader did not replace that member or continue with a smaller team."
+	} else if sess.CancelReason != "" {
+		failureText = "UltraCode stopped because a required operation failed: " + sess.CancelReason + ". " + reportText
 	} else if usage.BudgetHit != "" {
 		failureText = "UltraCode stopped because the team limit was reached: " + usage.BudgetHit + ". " + reportText + ". The leader did not continue alone."
 	} else if sess.Cancelled {

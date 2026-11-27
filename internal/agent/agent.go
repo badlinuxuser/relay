@@ -148,7 +148,7 @@ func providerErrKind(err error) string {
 // Run выполняет один пользовательский запрос (в режиме агента это несколько шагов).
 func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, showThoughts bool, emit func(proto.Event), approve Approve) error {
 	sess.Messages = append(sess.Messages, provider.Message{Role: "user", Content: text})
-	sess.BuildOK, sess.Cancelled, sess.Read = false, false, map[string]bool{}
+	sess.BuildOK, sess.Cancelled, sess.CancelReason, sess.UltraDelegated, sess.Read = false, false, "", false, map[string]bool{}
 	if sess.Title == "" || sess.Title == "New session" {
 		t := strings.Join(strings.Fields(text), " ")
 		if len(t) > 48 {
@@ -353,6 +353,9 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 				return ctx.Err()
 			}
 		}
+		if sess.CancelReason != "" {
+			return fmt.Errorf("%s", sess.CancelReason)
+		}
 		if sess.Cancelled {
 			emit(proto.Event{Type: "notice", Kind: "info", Text: "Cancelled: you did not allow it, so the request was stopped."})
 			return nil
@@ -390,6 +393,13 @@ func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.R
 		text = truncateOutput(text)
 		emit(proto.Event{Type: "tool_result", Tool: call.Name, CallID: call.ID, Result: text, IsError: isErr, Step: step})
 		return provider.Message{Role: "tool", ToolCallID: call.ID, Name: call.Name, Content: text}
+	}
+
+	// In UltraCode, the leader must delegate before it can start doing project work itself.
+	// Roster inspection is allowed; the first substantive action must be a team delegation.
+	if sess.Mode == "ultra" && !sess.UltraDelegated &&
+		call.Name != "team_roster" && call.Name != "team_delegate" && call.Name != "team_delegate_parallel" {
+		return result("UltraCode execution rule: delegate the substantive work to the selected team first using team_delegate or team_delegate_parallel. Do not execute project tools before the team has received its tasks.", true)
 	}
 
 	tool, ok := reg.Get(call.Name)
@@ -464,11 +474,15 @@ func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.R
 	if err != nil {
 		if stop, ok := tool.(tools.AbortOnError); ok && stop.AbortOnError() {
 			sess.Cancelled = true
+			sess.CancelReason = fmt.Sprintf("tool %s failed: %s", call.Name, err.Error())
 		}
 		if strings.TrimSpace(out) != "" {
 			out += "\n"
 		}
 		return result(out+"error: "+err.Error(), true)
+	}
+	if call.Name == "team_delegate" || call.Name == "team_delegate_parallel" {
+		sess.UltraDelegated = true
 	}
 	if bo, ok := tool.(tools.BuildOffer); ok && bo.IsBuildOffer() {
 		sess.BuildOK = true // the user agreed: building is allowed in this request

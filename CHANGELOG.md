@@ -1,3 +1,9 @@
+## 0.4.6 — UltraCode failure causes and animation
+
+- Preserve the exact error returned by an aborting tool and surface it in the final UltraCode stop message instead of reporting a generic cancellation.
+- Keep same-task PLAN.md retries/continuations in the existing task section rather than appending a duplicate plan section.
+- Increase the UltraCode header label's palette animation speed so the flowing gradient is visible during short sessions.
+
 ## 0.4.5 — Live activity, non-critical retries, model search
 
 - Ultra-Coding now shows the Team Leader's own work (reading or editing files, running a command, ...) live, as a `WORKING` activity line, instead of staying silent between delegations. `team_roster` checks are still not shown; they carry nothing worth reading.

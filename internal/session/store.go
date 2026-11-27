@@ -44,8 +44,12 @@ type Session struct {
 	AutoTools map[string]bool `json:"-"`
 	// BuildOK: in this request the user agreed to an offer to build something.
 	BuildOK bool `json:"-"`
-	// Cancelled: in this request the user refused something that cancels the whole request.
+	// Cancelled: in this request the user refused something or an aborting tool failed.
 	Cancelled bool `json:"-"`
+	// CancelReason preserves the concrete cause when an AbortOnError tool stops the request.
+	CancelReason string `json:"-"`
+	// UltraDelegated tracks whether the leader has handed substantive work to its selected team.
+	UltraDelegated bool `json:"-"`
 	// Read: what the model has read in this request ("guide", "sdk"), see tools.NeedsRead.
 	Read map[string]bool `json:"-"`
 }

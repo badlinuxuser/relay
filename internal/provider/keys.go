@@ -14,6 +14,7 @@ import (
 const (
 	keyCooldown     = 2 * time.Minute  // after a rate limit
 	billingCooldown = 10 * time.Minute // no credit: it will not fix itself in a minute
+	authCooldown    = 10 * time.Minute // invalid/revoked key; avoid retrying it on every request
 )
 
 // Source поставляет сохранённые ключи провайдера (хранилище ключей).
@@ -145,41 +146,59 @@ func DoWithKeys(k *Keys, name string, emit func(Event) error, attempt func(key s
 	return DoWithKeysFor(k, name, "", emit, attempt)
 }
 
-// DoWithKeysFor выполняет attempt с ключом; при лимите переключается на следующий ключ.
-// Лимит запросов ставит на паузу ключ только для этой модели, нехватка кредита (и неверный
-// ключ) для всех моделей провайдера.
+// DoWithKeysFor выполняет запрос с последовательной ротацией ключей.
+// 429 действует для конкретной модели; billing и 401 — для всего ключа;
+// 403 обычно означает отсутствие доступа к конкретной модели, поэтому
+// такой ключ временно пропускается только для неё.
 func DoWithKeysFor(k *Keys, name, model string, emit func(Event) error, attempt func(key string) error) error {
 	tried := 0
-	for {
+	total := k.Count()
+	var lastErr error
+	for tried < total {
 		key, ok := k.GetFor(model)
 		if !ok {
-			if k.Count() == 0 {
+			if lastErr != nil {
+				return lastErr
+			}
+			if total == 0 {
 				return &Error{Provider: name, NoKey: true, Retryable: true,
 					Msg: "no API key for " + name + ". Add one: run `relay keys`"}
 			}
 			return &Error{Provider: name, RateLimited: true, Retryable: true,
-				Msg: "no key can be used right now (rate limit or no credit on every key); try later or add another key"}
+				Msg: "no key can be used right now (rate limit, authentication cooldown or no credit on every key); try later or add another key"}
 		}
 		err := attempt(key)
-		var pe *Error
-		if err != nil && errors.As(err, &pe) && (pe.RateLimited || pe.Billing) {
-			switch {
-			case pe.Billing:
-				k.restFor(key, billingCooldown)
-			case model != "":
-				k.restModel(key, model, keyCooldown)
-			default:
-				k.Cooldown(key)
-			}
-			tried++
-			if tried < k.Count() {
-				_ = emit(Event{Kind: EvNotice, Tag: "key_switch",
-					Text: fmt.Sprintf("%s: a key cannot be used, switching to the next one", name)})
-				continue
-			}
+		if err == nil {
+			return nil
 		}
-		return err
+		var pe *Error
+		if !errors.As(err, &pe) || !(pe.RateLimited || pe.Billing || pe.Auth) {
+			return err
+		}
+
+		lastErr = err
+		switch {
+		case pe.Billing:
+			k.restFor(key, billingCooldown)
+		case pe.Auth && pe.Status == http.StatusUnauthorized:
+			k.restFor(key, authCooldown)
+		case pe.Auth && model != "":
+			// A 403 can be model/entitlement-specific, not a globally invalid key.
+			k.restModel(key, model, authCooldown)
+		case pe.Auth:
+			k.restFor(key, authCooldown)
+		case model != "":
+			k.restModel(key, model, keyCooldown)
+		default:
+			k.Cooldown(key)
+		}
+		tried++
+		if tried < total {
+			_ = emit(Event{Kind: EvNotice, Tag: "key_switch",
+				Text: fmt.Sprintf("%s: key %d/%d was rejected (HTTP %d); trying the next key", name, tried, total, pe.Status)})
+		}
 	}
+	return lastErr
 }
 
 // httpError превращает неуспешный HTTP-ответ в *Error.

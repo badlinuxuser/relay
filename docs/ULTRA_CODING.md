@@ -69,3 +69,8 @@ Members with tools, members approving their own actions, recursive delegation, a
 The Team Leader's reasoning is streamed as a separate, dimmed `thinking` block only when the global **Show thoughts** setting is enabled (`/thoughts on` or `/thoughts off`). Disabling thoughts does not hide PLAN, TASK, CALL, RESULT, REVIEW or FAILED activity events.
 
 `PLAN.md` is persistent for the whole workspace. Relay creates it on the first UltraCode run and preserves it on later runs. Each new task gets its own section; retries and continuations should update the relevant section rather than duplicating it. The leader is instructed to read the existing plan before planning.
+
+
+## 0.4.6 diagnostics
+
+When an `AbortOnError` tool fails, Relay preserves the tool name and concrete error text and reports it in the UltraCode stop message. A retry or continuation of an identical task reuses its existing PLAN.md task section. The header's UltraCode gradient advances faster for clearly visible motion.
