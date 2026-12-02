@@ -1,4 +1,4 @@
-# Ultra-Coding (Relay 0.4.1)
+# Ultra-Coding (Relay 0.4.7)
 
 A team of models, one mission. The model you chose leads; other models help; **you** choose them, with buttons; the budget is shared.
 
@@ -26,7 +26,7 @@ If the leader is about to give its final answer without having delegated work, R
 
 The terminal shows a compact, colour-coded activity feed, live as it happens: PLAN (leader planning), WORKING (the leader using one of its own tools between delegations — reading or editing a file, running a command), TASK (assignment), CALL (member call), RETRY (a member call being tried again after a non-critical hiccup), RESULT (member response), REVIEW (leader verification), and FAILED (member/provider failure that ended the request). These are execution events, not model thoughts. Private reasoning, raw tool arguments and member transcripts remain hidden. The user sees necessary approval/authentication prompts, the typed activity feed, one final integrated answer, or a failure notice with the member-specific reason when available.
 
-At the start of a task Relay creates PLAN.md in the session workspace root. The leader is instructed to write the milestone plan there before delegating; Relay appends assignment, call, result, review and final status events as the run proceeds. Existing file contents written by the leader are preserved when Relay appends activity. Members' tokens and cost are included in session totals.
+At the start of a task Relay creates PLAN.md in the session workspace root. The leader is instructed to write the milestone plan there before delegating; Relay appends assignment, call, result, review and final status events as the run proceeds. Existing file contents written by the leader are preserved when Relay appends activity. The leader's and members' tokens and cost are included in session totals. The context indicator tracks the most recent prompt size reported by the leader or a member.
 
 ## Managing the team
 
@@ -38,7 +38,7 @@ The user's wording does not change the team contract: even if the user says "you
 
 The leader (the model you chose, or the first of the `hard` chain with `auto`) is strictly the planner, reviewer and integrator. It assigns substantive work with `team_delegate` or `team_delegate_parallel`, waits for responses, checks them, resolves contradictions and assembles one final answer. It must not take over a member's assigned role or recreate a missing deliverable.
 
-A member receives one task and the context the leader wrote (cut to a limit), and answers in text. If it cannot complete the task, it must start its response with `UNABLE:`. It has no tools, does not see the conversation, cannot change the team or give tasks to others. The leader cannot give a task to itself. A call that fails on a plain connection problem or a provider hiccup ("overloaded") is retried automatically with the same member, a few times with a short wait between tries (`max_retries`, `retry_backoff_seconds` below) — this is infrastructure, not something the leader asks for or can see. A rate limit, a missing key, a billing problem, an auth failure, a timeout, an empty answer, or a member that is still unavailable after those retries stops the entire request immediately. Parallel calls are cancelled where possible. The leader must not replace the failed member, reassign its work, continue with a smaller team, or retry a member itself.
+A member receives one task and the context the leader wrote (cut to a limit), then runs as an isolated Relay Agent in the same workspace. It can use the normal Agent tools, installed Skills, file tools, Builder tools and connected MCP tools, subject to Relay's existing approval and authentication rules. It does not receive the leader's conversation history, cannot change the team or give tasks to others, and cannot recursively delegate. If it cannot complete the task, it must start its response with `UNABLE:`. The leader cannot give a task to itself. A call that fails on a plain connection problem or a provider hiccup ("overloaded") is retried automatically with the same member, a few times with a short wait between tries (`max_retries`, `retry_backoff_seconds` below) — this is infrastructure, not something the leader asks for or can see. A rate limit, a missing key, a billing problem, an auth failure, a timeout, an empty answer, or a member that is still unavailable after those retries stops the entire request immediately. Parallel calls are cancelled where possible. The leader must not replace the failed member, reassign its work, continue with a smaller team, or retry a member itself.
 
 ## Limits (`[ultra]` in config.toml)
 
@@ -61,7 +61,7 @@ When a team limit is reached, the request stops without solo fallback and is rep
 
 ## Not included
 
-Members with tools, members approving their own actions, recursive delegation, automatic choice or ranking of models, spending beyond the budget.
+Members approving their own actions, recursive delegation, automatic choice or ranking of models, spending beyond the budget.
 
 
 ## Thoughts and persistent plans
@@ -74,3 +74,9 @@ The Team Leader's reasoning is streamed as a separate, dimmed `thinking` block o
 ## 0.4.6 diagnostics
 
 When an `AbortOnError` tool fails, Relay preserves the tool name and concrete error text and reports it in the UltraCode stop message. A retry or continuation of an identical task reuses its existing PLAN.md task section. The header's UltraCode gradient advances faster for clearly visible motion.
+
+## 0.4.7 UI and usage accounting
+
+The sidebar identifies the primary model as `lead` and shows `team N models`, counting the leader and all selected members. Team activity, tool results and optional thought blocks carry the actual member model ID.
+
+Usage from the leader is forwarded to the UI. Each worker's provider usage is streamed as soon as it arrives instead of waiting for the delegated task to finish. Session token totals include leader and worker usage once each; the context indicator is the most recently reported prompt size.

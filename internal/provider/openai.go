@@ -73,6 +73,8 @@ type oaChunk struct {
 	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
+		Code    any    `json:"code"`
+		Type    string `json:"type"`
 	} `json:"error"`
 }
 
@@ -177,13 +179,18 @@ func (c *OpenAI) once(ctx context.Context, key string, body []byte, emit func(Ev
 	var finish string
 	done := false
 	sawAnything := false
+	// Once response content/tool data has escaped to the caller, retrying another
+	// credential would replay a partial answer and could duplicate side effects.
+	responseStarted := false
 	send := func(text, think string) error {
 		if think != "" {
+			responseStarted = true
 			if err := emit(Event{Kind: EvThinking, Text: think}); err != nil {
 				return err
 			}
 		}
 		if text != "" {
+			responseStarted = true
 			return emit(Event{Kind: EvText, Text: text})
 		}
 		return nil
@@ -206,7 +213,20 @@ func (c *OpenAI) once(ctx context.Context, key string, body []byte, emit func(Ev
 			continue
 		}
 		if ch.Error != nil && ch.Error.Message != "" {
-			return &Error{Provider: c.name, Msg: ch.Error.Message}
+			msg := ch.Error.Message
+			if ch.Error.Type != "" {
+				msg = ch.Error.Type + ": " + msg
+			}
+			if ch.Error.Code != nil {
+				msg += " (code " + fmt.Sprint(ch.Error.Code) + ")"
+			}
+			pe := classifyError(c.name, http.StatusOK, msg)
+			// A mid-stream failure after emitted content is not safe to replay.
+			if responseStarted {
+				pe.Retryable = false
+				pe.RateLimited, pe.Billing, pe.Auth = false, false, false
+			}
+			return pe
 		}
 		if ch.Usage != nil {
 			usage = Usage{In: ch.Usage.PromptTokens, Out: ch.Usage.CompletionTokens}
@@ -218,6 +238,7 @@ func (c *OpenAI) once(ctx context.Context, key string, body []byte, emit func(Ev
 			d := choice.Delta
 			sawAnything = true
 			if r := d.Reasoning + d.Thinking; r != "" {
+				responseStarted = true
 				if err := emit(Event{Kind: EvThinking, Text: r}); err != nil {
 					return err
 				}
@@ -229,6 +250,7 @@ func (c *OpenAI) once(ctx context.Context, key string, body []byte, emit func(Ev
 				}
 			}
 			for _, tc := range d.ToolCalls {
+				responseStarted = true
 				cur, ok := calls[tc.Index]
 				if !ok {
 					cur = &ToolCall{}

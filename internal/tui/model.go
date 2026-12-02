@@ -85,7 +85,8 @@ type model struct {
 	pickSel      int
 	pickClosedAt string // input text at which esc closed the picker
 
-	appSel int // selected line of the approval list (see approval.go)
+	appSel          int  // selected line of the approval list (see approval.go)
+	approvalCompose bool // the user is adding a replacement instruction while denying a pending action
 
 	openThink int         // index of the thoughts block being filled, -1 = none
 	pend      []pendPiece // text waiting to be typed out (stream.go)
@@ -299,6 +300,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.reset {
 			m.entries = entriesFromSession(msg.sess)
 			m.scroll = 0
+			m.curModel = ""
 		}
 		if msg.note != "" {
 			m.addNotice(msg.note)
@@ -508,6 +510,11 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.input.SetValue("")
+		if m.approvalCompose && m.approval != nil {
+			m.remember(text)
+			m.approvalCompose = false
+			return m, m.decide("deny_with_context:" + text)
+		}
 		m.remember(text)
 		if strings.HasPrefix(text, "/") {
 			return m.command(text)
@@ -595,6 +602,18 @@ func (m *model) handleEvent(ev proto.Event) {
 			}
 			return
 		}
+		if ev.Type == "thinking" && m.mode == "ultra" && ev.Model != "" {
+			// Worker thoughts carry their own model identity; never attribute them to the lead.
+			if m.openThink >= 0 && m.openThink < len(m.entries) &&
+				m.entries[m.openThink].kind == eThought && m.entries[m.openThink].model == ev.Model {
+				m.entries[m.openThink].text = clipThought(m.entries[m.openThink].text + ev.Text)
+			} else {
+				m.entries = append(m.entries, entry{kind: eThought, model: ev.Model, team: true, text: ev.Text})
+				m.openThink = len(m.entries) - 1
+			}
+			m.openAsst = -1
+			return
+		}
 		m.queue(ev.Type == "thinking", ev.Text)
 		return
 
@@ -636,6 +655,7 @@ func (m *model) handleEvent(ev proto.Event) {
 	case "approval":
 		e := ev
 		m.approval = &e
+		m.approvalCompose = false
 		m.appSel = 0
 		m.ov = overlay{}
 		m.mc.react("surprise", 3*time.Second, "Need your approval")
@@ -654,14 +674,20 @@ func (m *model) handleEvent(ev proto.Event) {
 
 	case "usage":
 		m.totIn += ev.In
-		m.ctxTokens = ev.In
+		m.ctxTokens = ev.Context
+		if m.ctxTokens == 0 {
+			m.ctxTokens = ev.In
+		} // compatibility with older daemons
 		m.totOut += ev.Out
 		m.totCost += ev.Cost
 
-	case "team_usage": // the models of the team: part of the totals, not of the context size
+	case "team_usage":
 		m.totIn += ev.In
 		m.totOut += ev.Out
 		m.totCost += ev.Cost
+		if ev.Context > 0 {
+			m.ctxTokens = ev.Context
+		}
 
 	case "error":
 		m.runErr = true

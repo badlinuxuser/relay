@@ -229,3 +229,17 @@ func TestMascotFitsWithProcessesBlock(t *testing.T) {
 		t.Error("the mascot disappeared")
 	}
 }
+
+func TestApprovalInstructionChoiceOpensEditableInput(t *testing.T) {
+	m := approvalModel()
+	next, cmd := m.handleKey(tea.KeyMsg{S: "i"})
+	got := next.(model)
+	if cmd != nil || !got.approvalCompose || got.approval == nil {
+		t.Fatalf("instruction choice should keep approval pending and open input: compose=%v approval=%v cmd=%v", got.approvalCompose, got.approval, cmd)
+	}
+	next, cmd = got.handleKey(tea.KeyMsg{S: "Use the GitHub connector instead"})
+	got = next.(model)
+	if cmd != nil || got.input.Value() != "Use the GitHub connector instead" {
+		t.Fatal("instruction should be editable")
+	}
+}

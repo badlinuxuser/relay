@@ -1,3 +1,16 @@
+## 0.4.7 — UltraCode UI attribution and live usage
+
+- Narrow extension proposals to actual Relay capabilities: building a Telegram bot, website, local script or other user project no longer triggers an unsolicited MCP/Skill proposal just because it uses an external service.
+- Prefer an already connected MCP connector for service operations; do not substitute a new connector or web fetch when a suitable integration is available.
+- Add an approval action, `Deny + add instruction` (`i`), so the user can decline a proposed tool/action and immediately tell the active model what to do instead without cancelling the request.
+- A declined action remains unexecuted; the added instruction is returned to the model as the tool result so it can continue using an allowed alternative.
+
+- Rename the UltraCode sidebar identity from `model` to `lead`, and replace `agent on` with `team N models` (including the leader in the count).
+- Forward the Team Leader's actual routed-model, usage and context events to the UI.
+- Stream worker token usage as soon as each worker Agent receives provider usage, instead of waiting until the whole delegated task completes.
+- Keep per-worker model attribution on activity and thinking entries; worker thoughts are no longer attributed to the Team Leader.
+- Track the most recent prompt-context size from both the leader and workers. Session totals include leader and team usage exactly once.
+
 ## 0.4.6 — UltraCode failure causes and animation
 
 - Preserve the exact error returned by an aborting tool and surface it in the final UltraCode stop message instead of reporting a generic cancellation.

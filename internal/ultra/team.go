@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -83,11 +82,11 @@ type Caller func(ctx context.Context, modelID, system, user string) (CallResult,
 
 // State is what the team knows about one member during the request.
 type State struct {
-	Calls, Failures int
-	Down            bool // any failed or unavailable response stops this request
-	In, Out         int
-	Cost            float64
-	LastError       string
+	Calls, Successes, Failures int
+	Down                       bool // any failed or unavailable response stops this request
+	In, Out                    int
+	Cost                       float64
+	LastError                  string
 }
 
 // Usage is the total of the team, for the final report.
@@ -315,6 +314,7 @@ func (t *Team) record(m Member, res CallResult, err error) {
 		err = errors.New("the model sent no answer")
 	}
 	if err == nil {
+		s.Successes++
 		s.Failures = 0
 		return
 	}
@@ -329,19 +329,47 @@ func (t *Team) record(m Member, res CallResult, err error) {
 	}
 }
 
-// Nudge returns a reminder for a leader that is about to give its final answer without having given
-// any work to the team, or "" when there is nothing to remind of. It reminds at most twice.
+// MissingMembers returns selected members that have not yet returned a successful result.
+func (t *Team) MissingMembers() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var missing []string
+	for _, m := range t.Members {
+		s := t.st(m.ID)
+		if s.Successes == 0 {
+			missing = append(missing, m.ID)
+		}
+	}
+	return missing
+}
+
+// Nudge reminds the leader to use every selected member before producing a final answer.
+// A member counts only after returning a usable result; merely issuing a CALL is not enough.
+// The leader may explain that a member has no meaningful independent work, but the run will
+// then be reported as partial rather than silently claiming that the whole team completed it.
 func (t *Team) Nudge() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.Members) == 0 || t.usage.Delegations > 0 || t.nudges >= 2 {
+	if len(t.Members) == 0 || t.nudges >= 2 {
+		return ""
+	}
+	var missing []string
+	for _, m := range t.Members {
+		if t.st(m.ID).Successes == 0 {
+			missing = append(missing, m.ID)
+		}
+	}
+	if len(missing) == 0 {
 		return ""
 	}
 	t.nudges++
 	if t.nudges == 1 {
-		return fmt.Sprintf("Do not answer the user yet. The user selected %d team members. Make a short internal plan and use team_delegate or team_delegate_parallel to assign the substantive parts to the selected members now. You are only the planner, reviewer and final integrator: do not take over a member's assigned role or produce its deliverable yourself.", len(t.Members))
+		if t.usage.Delegations == 0 {
+			return fmt.Sprintf("Do not answer the user yet. The user selected %d team members. Make a short internal plan and assign substantive work to every selected member using team_delegate or team_delegate_parallel. You are only the planner, reviewer and final integrator; do not perform their deliverables yourself.", len(t.Members))
+		}
+		return "Before the final answer, assign a meaningful independent task to each member who has not yet returned a successful result: " + strings.Join(missing, ", ") + ". Use team_delegate or team_delegate_parallel. Do not invent busywork; if a member genuinely has no useful independent task, explain that limitation explicitly in your final response."
 	}
-	return "The team has still not been used. Do not perform the task alone and do not provide a premature answer. Delegate the work to the selected members; if no member can complete it, stop and report that the team did not complete the task."
+	return "Team coverage is still incomplete. Missing successful results from: " + strings.Join(missing, ", ") + ". Do not claim that all selected models participated. If their work cannot be usefully separated, explain why clearly; the run will be marked partially completed."
 }
 
 // Usage returns the totals so far.
@@ -378,22 +406,25 @@ func (t *Team) Roster() string {
 func (t *Team) Report(stopped bool) (status, text string) {
 	u := t.Usage()
 	var parts []string
-	var ids []string
 	t.mu.Lock()
-	for id := range t.state {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		s := t.state[id]
-		part := fmt.Sprintf("%s: %d calls, %d in / %d out tokens", id, s.Calls, s.In, s.Out)
-		if s.Down && s.LastError != "" {
+	missing := 0
+	for _, m := range t.Members {
+		s := t.st(m.ID)
+		part := fmt.Sprintf("%s: %d calls, %d successful, %d in / %d out tokens", m.ID, s.Calls, s.Successes, s.In, s.Out)
+		switch {
+		case s.Down && s.LastError != "":
 			part += " · failed: " + s.LastError
+		case s.Successes == 0 && s.Calls == 0:
+			part += " · not assigned"
+			missing++
+		case s.Successes == 0:
+			part += " · no successful result"
+			missing++
 		}
 		parts = append(parts, part)
 	}
 	t.mu.Unlock()
-	unused := len(t.Members) > 0 && u.Delegations == 0
+	unused := len(t.Members) > 0 && missing > 0
 	switch {
 	case stopped:
 		status = "Stopped"
@@ -416,7 +447,7 @@ func (t *Team) Report(stopped bool) (status, text string) {
 		text += fmt.Sprintf(". %d member(s) went down", u.Failed)
 	}
 	if unused {
-		text += ". The leader did not delegate the task; no solo completion is allowed"
+		text += fmt.Sprintf(". %d selected member(s) did not return a successful result; team coverage is incomplete", missing)
 	}
 	return status, text
 }

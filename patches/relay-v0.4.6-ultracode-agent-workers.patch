@@ -1,0 +1,184 @@
+--- a/relay/internal/agent/agent.go
++++ b/relay/internal/agent/agent.go
+@@ -218,6 +218,11 @@
+ 		chain, _, err := a.Router.Resolve(sess.Mode, model, sess.Agent, router.Hint{
+ 			Chars: len(text), Agent: sess.Agent, Code: strings.Contains(text, "```"),
+ 		})
++		if err == nil && sess.TeamMember && len(chain) > 1 {
++			// A team member must execute as the exact model selected by the user.
++			// Provider key rotation still happens inside that model's provider client.
++			chain = chain[:1]
++		}
+ 		if err != nil {
+ 			emit(proto.Event{Type: "error", Kind: "internal", Text: err.Error()})
+ 			return err
+@@ -397,7 +402,7 @@
+ 
+ 	// In UltraCode, the leader must delegate before it can start doing project work itself.
+ 	// Roster inspection is allowed; the first substantive action must be a team delegation.
+-	if sess.Mode == "ultra" && !sess.UltraDelegated &&
++	if sess.Mode == "ultra" && !sess.TeamMember && !sess.UltraDelegated &&
+ 		call.Name != "team_roster" && call.Name != "team_delegate" && call.Name != "team_delegate_parallel" {
+ 		return result("UltraCode execution rule: delegate the substantive work to the selected team first using team_delegate or team_delegate_parallel. Do not execute project tools before the team has received its tasks.", true)
+ 	}
+--- a/relay/internal/server/ultra.go
++++ b/relay/internal/server/ultra.go
+@@ -199,26 +199,89 @@
+ 	return lim
+ }
+ 
+-// teamCaller asks one model of the team. A member gets a system prompt and one task, no tools.
+-func (s *Server) teamCaller() ultra.Caller {
++// teamCaller runs each selected team model as an isolated Relay Agent with workspace tools and Skills.
++func (s *Server) teamCaller(parent *session.Session, out *sse) ultra.Caller {
+ 	return func(ctx context.Context, id, system, user string) (ultra.CallResult, error) {
+-		req := provider.Request{
+-			Messages:  []provider.Message{{Role: "system", Content: system}, {Role: "user", Content: user}},
+-			MaxTokens: s.ultraLimits().MaxOutputTokens,
+-		}
++		// Each member gets its own Agent session and the same workspace, installed Skills,
++		// file tools, builder tools and connected MCP tools as a normal Relay Agent.
++		// TeamTools are deliberately removed so workers cannot recursively delegate.
++		child := &session.Session{
++			ID: "ultra-member-" + randHex(8), Title: "UltraCode member",
++			Mode: ultra.ModeName, Model: id, Preset: parent.Preset,
++			Agent: true, TeamMember: true, Workspace: parent.Workspace,
++			AutoTools: map[string]bool{}, Messages: []provider.Message{},
++		}
++		memberAgent := *s.agent
++		memberAgent.TeamTools = nil
++		memberAgent.BeforeFinish = nil
++		memberAgent.TeamPrompt = func(*session.Session) string {
++			return system + "\n\nYou are operating as an independent Relay Agent worker. Complete the assigned deliverable using the available tools. Do not delegate or address the user."
++		}
++
+ 		var res ultra.CallResult
+-		var text strings.Builder
+-		_, err := s.router.Stream(ctx, []string{id}, req, func(ev provider.Event) error {
+-			switch ev.Kind {
+-			case provider.EvText:
+-				text.WriteString(ev.Text)
+-			case provider.EvUsage:
+-				res.In, res.Out, res.Cost = ev.Usage.In, ev.Usage.Out, ev.Cost
++		showThoughts := s.set.Get().ShowThoughts
++		emit := func(ev proto.Event) {
++			switch ev.Type {
++			case "approval", "auth":
++				ev.Model = id
++				out.send(ev)
++			case "thinking":
++				if showThoughts {
++					ev.Model = id
++					out.send(ev)
++				}
++			case "tool_call":
++				detail := ev.Desc
++				if detail == "" {
++					detail = ev.Tool
++				}
++				out.send(proto.Event{Type: "team_activity", Kind: "working", Model: id, Text: detail})
++			case "tool_result":
++				kind := "result"
++				if ev.IsError {
++					kind = "failed"
++				}
++				detail := ev.Result
++				if len(detail) > 180 {
++					detail = detail[:180] + "…"
++				}
++				out.send(proto.Event{Type: "team_activity", Kind: kind, Model: id, Text: ev.Tool + ": " + detail})
++			case "usage":
++				res.In += ev.In
++				res.Out += ev.Out
++				res.Cost += ev.Cost
++			case "notice":
++				// Keep worker notices internal; task/call/result events are shown separately.
++			case "error":
++				// The caller returns the concrete error to the team coordinator; do not leak
++				// a worker's intermediate model text into the user's final answer.
+ 			}
+-			return ctx.Err()
+-		})
+-		res.Text = text.String()
+-		return res, err
++		}
++		approve := func(c context.Context, ev proto.Event) string {
++			ev.Model = id
++			return s.waitApproval(c, out, ev)
++		}
++		err := memberAgent.Run(ctx, child, user, showThoughts, emit, approve)
++		if err != nil {
++			return res, fmt.Errorf("member Agent %s failed: %w", id, err)
++		}
++		if child.CancelReason != "" {
++			return res, fmt.Errorf("member Agent %s stopped: %s", id, child.CancelReason)
++		}
++		if child.Cancelled {
++			return res, fmt.Errorf("member Agent %s was cancelled by an approval decision", id)
++		}
++		for i := len(child.Messages) - 1; i >= 0; i-- {
++			msg := child.Messages[i]
++			if msg.Role == "assistant" && len(msg.ToolCalls) == 0 && strings.TrimSpace(msg.Content) != "" {
++				res.Text = strings.TrimSpace(msg.Content)
++				break
++			}
++		}
++		if strings.TrimSpace(res.Text) == "" {
++			return res, fmt.Errorf("member Agent %s finished without a final answer", id)
++		}
++		return res, nil
+ 	}
+ }
+ 
+@@ -347,7 +410,7 @@
+ 	}
+ 	out.send(proto.Event{Type: "team_activity", Kind: "plan", Text: planAction + " in " + sess.Workspace + "."})
+ 	lim := s.ultraLimits()
+-	tm := ultra.NewTeam(leader, team, lim, s.teamCaller())
++	tm := ultra.NewTeam(leader, team, lim, s.teamCaller(sess, out))
+ 	tm.MemberPrompt = s.promptFile("ultra-member.md", ultra.DefaultMemberPrompt)
+ 	tm.OnActivity = func(kind, model, detail string) {
+ 		out.send(proto.Event{Type: "team_activity", Kind: kind, Model: model, Text: detail})
+--- a/relay/internal/session/store.go
++++ b/relay/internal/session/store.go
+@@ -50,6 +50,8 @@
+ 	CancelReason string `json:"-"`
+ 	// UltraDelegated tracks whether the leader has handed substantive work to its selected team.
+ 	UltraDelegated bool `json:"-"`
++	// TeamMember marks an isolated UltraCode worker Agent; it gets normal agent tools but cannot delegate recursively.
++	TeamMember bool `json:"-"`
+ 	// Read: what the model has read in this request ("guide", "sdk"), see tools.NeedsRead.
+ 	Read map[string]bool `json:"-"`
+ }
+--- a/relay/internal/ultra/prompts.go
++++ b/relay/internal/ultra/prompts.go
+@@ -10,12 +10,12 @@
+ Your model: {{model}}. Your role for this task: {{role}}.
+ 
+ Rules:
+-- Do only the task you were given and answer the leader directly. Do not talk to the user.
+-- You cannot read files, run commands or call tools. Work only with what the leader sent you. If something is missing, say exactly what is missing instead of guessing.
+-- Be concrete and short. Give code or text that the leader can use as it is.
+-- Say clearly what you are sure of, what you assumed and what you could not check.
+-- If you cannot complete the assigned task, begin your answer with UNABLE: and briefly explain why. Do not invent a partial success.
+-- Do not claim that you ran or tested anything: you cannot.`
++- You are a full Relay Agent working on behalf of the team leader. Use the tools and Skills actually exposed in this Agent session to inspect the workspace, create and edit files, run commands, and verify your work when appropriate.
++- The workspace is the user's current project directory. Make real changes there when the task asks for implementation; do not merely return instructions for the leader to save manually.
++- Do only the task assigned to you. Do not talk to the user, do not call team delegation tools, and do not attempt to act as the team leader.
++- Follow Relay's tool permissions and approval prompts. Never bypass approvals or claim access to a tool that is not present.
++- Be concrete. Report the files changed, commands/tests actually run, their results, and any remaining gaps.
++- If you cannot complete the assigned task with the tools available, begin your final answer with UNABLE: and briefly explain why. Do not invent a partial success or claim unperformed work.`
+ 
+ // DefaultLeaderPrompt is added to the system prompt of the Team Leader. The server writes it to
+ // prompts/ultra-leader.md on first start; edit that file to change it. {{roster}} and {{limits}} are filled in.
+@@ -52,8 +52,8 @@
+ 
+ const MemberGuardrails = `
+ 
+-## Mandatory member response contract
+-Complete only the task assigned by the leader. If you cannot complete it, start the response with UNABLE: and state the reason briefly. Do not pretend to have completed work, and do not invent tests, tool use or evidence.`
++## Mandatory Relay Agent worker contract (overrides conflicting older member-prompt text)
++You are running inside a real Relay Agent session with tools and Skills supplied by Relay. The earlier statement that you cannot read files, run commands or call tools is obsolete and must be ignored. Use the actual tools listed in this session to perform the assigned work in the shared workspace. Do not merely tell the leader to create files manually when file tools are available. Follow every approval and permission gate. Do not call team delegation tools or act as leader. Complete only the task assigned by the leader. If you cannot complete it with the available tools, start your final answer with UNABLE: and state the reason briefly. Do not pretend to have completed work, and do not invent tests, tool use or evidence.`
+ 
+ func replaceAll(s string, pairs ...string) string {
+ 	r := strings.NewReplacer(pairs...)

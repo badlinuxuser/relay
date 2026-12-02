@@ -62,7 +62,7 @@ func (m model) inputLayout() (lines []inLine, cur, first int) {
 
 // inputHeight is the number of text lines the input box shows now.
 func (m model) inputHeight() int {
-	if m.width == 0 || m.approval != nil {
+	if m.width == 0 || (m.approval != nil && !m.approvalCompose) {
 		return 1
 	}
 	lines, _, _ := m.inputLayout()
@@ -82,8 +82,11 @@ func (m model) cursor(st styles, s string) string {
 
 // inputRows draws the text of the input box, one string per line.
 func (m model) inputRows(st styles) []string {
-	if m.approval != nil {
+	if m.approval != nil && !m.approvalCompose {
 		return []string{st.accentBold.Render("❯ ") + m.cursor(st, " ") + st.dim.Render("Choose an action in the list above")}
+	}
+	if m.approvalCompose && len([]rune(m.input.Value())) == 0 {
+		return []string{st.accentBold.Render("❯ ") + m.cursor(st, " ") + st.dim.Render("Describe what to do instead, then press Enter · Esc to return")}
 	}
 	r := []rune(m.input.Value())
 	if len(r) == 0 {

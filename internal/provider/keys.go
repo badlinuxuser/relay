@@ -202,18 +202,43 @@ func DoWithKeysFor(k *Keys, name, model string, emit func(Event) error, attempt 
 }
 
 // httpError превращает неуспешный HTTP-ответ в *Error.
+func classifyError(name string, status int, msg string) *Error {
+	low := strings.ToLower(msg)
+	e := &Error{Provider: name, Status: status,
+		Msg: fmt.Sprintf("HTTP %d: %s", status, msg)}
+	if status == 0 || status == http.StatusOK {
+		e.Msg = msg
+	}
+	// A model context-window overflow cannot be fixed by changing API keys.
+	contextOverflow := strings.Contains(low, "context length") ||
+		strings.Contains(low, "maximum context") ||
+		strings.Contains(low, "too many tokens") ||
+		strings.Contains(low, "prompt is too long") ||
+		strings.Contains(low, "input is too long")
+	e.Billing = !contextOverflow && (status == 402 ||
+		strings.Contains(low, "credit balance") ||
+		strings.Contains(low, "insufficient") ||
+		strings.Contains(low, "billing") ||
+		strings.Contains(low, "not included in your") ||
+		strings.Contains(low, "requires more credits") ||
+		strings.Contains(low, "key limit exceeded") ||
+		strings.Contains(low, "key_limit_exceeded") ||
+		strings.Contains(low, "key's limit") ||
+		strings.Contains(low, "spending limit") ||
+		strings.Contains(low, "monthly limit") ||
+		strings.Contains(low, "usage limit") ||
+		strings.Contains(low, "limit has been reached"))
+	e.RateLimited = !e.Billing && (status == http.StatusTooManyRequests ||
+		strings.Contains(low, "rate limit") ||
+		strings.Contains(low, "rate_limit") ||
+		strings.Contains(low, "quota exceeded"))
+	e.Auth = status == http.StatusUnauthorized || status == http.StatusForbidden
+	e.Retryable = e.RateLimited || e.Billing || e.Auth
+	return e
+}
+
+// httpError converts an unsuccessful HTTP response into a classified provider error.
 func httpError(name string, resp *http.Response) *Error {
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	msg := strings.TrimSpace(string(b))
-	low := strings.ToLower(msg)
-	e := &Error{Provider: name, Status: resp.StatusCode,
-		Msg: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, msg)}
-	e.Billing = resp.StatusCode == 402 || strings.Contains(low, "credit balance") ||
-		strings.Contains(low, "insufficient") || strings.Contains(low, "billing") ||
-		strings.Contains(low, "not included in your") || strings.Contains(low, "requires more credits")
-	e.RateLimited = !e.Billing && (resp.StatusCode == 429 ||
-		strings.Contains(low, "rate limit") || strings.Contains(low, "quota"))
-	e.Auth = resp.StatusCode == 401 || resp.StatusCode == 403
-	e.Retryable = e.RateLimited || e.Billing || e.Auth || resp.StatusCode >= 500 || resp.StatusCode == 404
-	return e
+	return classifyError(name, resp.StatusCode, strings.TrimSpace(string(b)))
 }

@@ -310,31 +310,40 @@ func TestParallelToolStopsOnMemberError(t *testing.T) {
 	}
 }
 
-func TestTheLeaderIsRemindedToUseTheTeam(t *testing.T) {
+func TestTheLeaderMustUseEverySelectedMember(t *testing.T) {
 	tm := NewTeam("leader", oneMember(), DefaultLimits(), okCaller(1, 1))
 	first := tm.Nudge()
-	if first == "" || !strings.Contains(first, "team_delegate") || !strings.Contains(first, "2 team members") {
+	if first == "" || !strings.Contains(first, "2 team members") || !strings.Contains(first, "every selected member") {
 		t.Fatalf("the first reminder: %q", first)
 	}
-	if second := tm.Nudge(); second == "" || second == first || !strings.Contains(second, "Do not perform the task alone") {
+	if second := tm.Nudge(); second == "" || second == first {
 		t.Errorf("the second reminder is stronger: %q", second)
 	}
 	if third := tm.Nudge(); third != "" {
 		t.Errorf("a leader is reminded twice, not forever: %q", third)
 	}
-	if st, text := tm.Report(false); st != "Partially completed" || !strings.Contains(text, "did not delegate the task") {
-		t.Errorf("a team that did nothing is not a completed one: %q %q", st, text)
+	if st, report := tm.Report(false); st != "Partially completed" || !strings.Contains(report, "not assigned") {
+		t.Errorf("a team that did nothing is not completed: %q %q", st, report)
 	}
 
 	used := NewTeam("leader", oneMember(), DefaultLimits(), okCaller(1, 1))
-	if _, err := used.Delegate(context.Background(), "a/one", "review", "check this", ""); err != nil {
+	if _, err := used.Delegate(context.Background(), "a/one", "implementation", "build module", ""); err != nil {
+		t.Fatal(err)
+	}
+	if nudge := used.Nudge(); nudge == "" || !strings.Contains(nudge, "b/two") {
+		t.Fatalf("leader must be reminded about the unused second member: %q", nudge)
+	}
+	if st, report := used.Report(false); st != "Partially completed" || !strings.Contains(report, "b/two") {
+		t.Errorf("one of two members used must be partial: %q %q", st, report)
+	}
+	if _, err := used.Delegate(context.Background(), "b/two", "review", "review the module and tests", ""); err != nil {
 		t.Fatal(err)
 	}
 	if used.Nudge() != "" {
-		t.Error("no reminder once the team has worked")
+		t.Error("no reminder once every member has returned a usable result")
 	}
-	if st, _ := used.Report(false); st != "Completed" {
-		t.Errorf("status = %s", st)
+	if st, report := used.Report(false); st != "Completed" || !strings.Contains(report, "a/one: 1 calls, 1 successful") || !strings.Contains(report, "b/two: 1 calls, 1 successful") {
+		t.Errorf("all selected members completed: %s %q", st, report)
 	}
 	if alone := NewTeam("leader", nil, DefaultLimits(), okCaller(1, 1)); alone.Nudge() != "" {
 		t.Error("a leader without members has nobody to use")

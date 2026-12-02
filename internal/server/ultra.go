@@ -199,26 +199,101 @@ func (s *Server) ultraLimits() ultra.Limits {
 	return lim
 }
 
-// teamCaller asks one model of the team. A member gets a system prompt and one task, no tools.
-func (s *Server) teamCaller() ultra.Caller {
+// teamCaller runs each selected team model as an isolated Relay Agent with workspace tools and Skills.
+func (s *Server) teamCaller(parent *session.Session, out *sse) ultra.Caller {
+	var parentUsageMu sync.Mutex
 	return func(ctx context.Context, id, system, user string) (ultra.CallResult, error) {
-		req := provider.Request{
-			Messages:  []provider.Message{{Role: "system", Content: system}, {Role: "user", Content: user}},
-			MaxTokens: s.ultraLimits().MaxOutputTokens,
+		// Each member gets its own Agent session and the same workspace, installed Skills,
+		// file tools, builder tools and connected MCP tools as a normal Relay Agent.
+		// TeamTools are deliberately removed so workers cannot recursively delegate.
+		child := &session.Session{
+			ID: "ultra-member-" + randHex(8), Title: "UltraCode member",
+			Mode: ultra.ModeName, Model: id, Preset: parent.Preset,
+			Agent: true, TeamMember: true, Workspace: parent.Workspace,
+			AutoTools: map[string]bool{}, Messages: []provider.Message{},
 		}
+		memberAgent := *s.agent
+		memberAgent.TeamTools = nil
+		memberAgent.BeforeFinish = nil
+		memberAgent.TeamPrompt = func(*session.Session) string {
+			return system + "\n\nYou are operating as an independent Relay Agent worker. Complete the assigned deliverable using the available tools. Do not delegate or address the user."
+		}
+
 		var res ultra.CallResult
-		var text strings.Builder
-		_, err := s.router.Stream(ctx, []string{id}, req, func(ev provider.Event) error {
-			switch ev.Kind {
-			case provider.EvText:
-				text.WriteString(ev.Text)
-			case provider.EvUsage:
-				res.In, res.Out, res.Cost = ev.Usage.In, ev.Usage.Out, ev.Cost
+		showThoughts := s.set.Get().ShowThoughts
+		emit := func(ev proto.Event) {
+			switch ev.Type {
+			case "approval", "auth":
+				ev.Model = id
+				out.send(ev)
+			case "thinking":
+				if showThoughts {
+					ev.Model = id
+					out.send(ev)
+				}
+			case "tool_call":
+				detail := ev.Desc
+				if detail == "" {
+					detail = ev.Tool
+				}
+				out.send(proto.Event{Type: "team_activity", Kind: "working", Model: id, Text: detail})
+			case "tool_result":
+				kind := "result"
+				if ev.IsError {
+					kind = "failed"
+				}
+				detail := ev.Result
+				if len(detail) > 180 {
+					detail = detail[:180] + "…"
+				}
+				out.send(proto.Event{Type: "team_activity", Kind: kind, Model: id, Text: ev.Tool + ": " + detail})
+			case "usage":
+				res.In += ev.In
+				res.Out += ev.Out
+				res.Cost += ev.Cost
+				contextSize := ev.Context
+				if contextSize == 0 {
+					contextSize = ev.In
+				}
+				if contextSize > 0 {
+					parentUsageMu.Lock()
+					parent.LastIn = contextSize
+					parentUsageMu.Unlock()
+				}
+				// Stream member usage immediately; Team.OnUsage only persists aggregate totals.
+				out.send(proto.Event{Type: "team_usage", Model: id, In: ev.In, Out: ev.Out, Cost: ev.Cost, Context: ev.Context})
+			case "notice":
+				// Keep worker notices internal; task/call/result events are shown separately.
+			case "error":
+				// The caller returns the concrete error to the team coordinator; do not leak
+				// a worker's intermediate model text into the user's final answer.
 			}
-			return ctx.Err()
-		})
-		res.Text = text.String()
-		return res, err
+		}
+		approve := func(c context.Context, ev proto.Event) string {
+			ev.Model = id
+			return s.waitApproval(c, out, ev)
+		}
+		err := memberAgent.Run(ctx, child, user, showThoughts, emit, approve)
+		if err != nil {
+			return res, fmt.Errorf("member Agent %s failed: %w", id, err)
+		}
+		if child.CancelReason != "" {
+			return res, fmt.Errorf("member Agent %s stopped: %s", id, child.CancelReason)
+		}
+		if child.Cancelled {
+			return res, fmt.Errorf("member Agent %s was cancelled by an approval decision", id)
+		}
+		for i := len(child.Messages) - 1; i >= 0; i-- {
+			msg := child.Messages[i]
+			if msg.Role == "assistant" && len(msg.ToolCalls) == 0 && strings.TrimSpace(msg.Content) != "" {
+				res.Text = strings.TrimSpace(msg.Content)
+				break
+			}
+		}
+		if strings.TrimSpace(res.Text) == "" {
+			return res, fmt.Errorf("member Agent %s finished without a final answer", id)
+		}
+		return res, nil
 	}
 }
 
@@ -347,7 +422,10 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 	}
 	out.send(proto.Event{Type: "team_activity", Kind: "plan", Text: planAction + " in " + sess.Workspace + "."})
 	lim := s.ultraLimits()
-	tm := ultra.NewTeam(leader, team, lim, s.teamCaller())
+	tm := ultra.NewTeam(leader, team, lim, s.teamCaller(sess, out))
+	for _, member := range team {
+		out.send(proto.Event{Type: "team_activity", Kind: "member", Model: member.ID, Text: "NOT ASSIGNED"})
+	}
 	tm.MemberPrompt = s.promptFile("ultra-member.md", ultra.DefaultMemberPrompt)
 	tm.OnActivity = func(kind, model, detail string) {
 		out.send(proto.Event{Type: "team_activity", Kind: kind, Model: model, Text: detail})
@@ -362,11 +440,18 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 		switch ev.Type {
 		case "approval", "auth":
 			out.send(ev)
+		case "model", "usage":
+			if ev.Type == "usage" && ev.Context == 0 {
+				ev.Context = ev.In
+			}
+			out.send(ev)
 		case "thinking":
 			// Reasoning is a separate event, never part of the answer. Respect the
 			// user's global thoughts setting while keeping team activity visible.
 			if showThoughts {
-				ev.Model = leader
+				if ev.Model == "" {
+					ev.Model = leader
+				}
 				out.send(ev)
 			}
 		case "tool_call":
@@ -410,7 +495,6 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 		sess.TokensIn += in
 		sess.TokensOut += o
 		sess.Cost += cost
-		out.send(proto.Event{Type: "team_usage", Model: model, In: in, Out: o, Cost: cost})
 	}
 	s.mu.Lock()
 	u.team = tm
@@ -453,6 +537,8 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 	}
 	if usage.Failed > 0 {
 		failureText = "UltraCode stopped because a required team member failed. " + reportText + ". The leader did not replace that member or continue with a smaller team."
+	} else if len(tm.MissingMembers()) > 0 {
+		failureText = "UltraCode did not complete with the full selected team: some selected members did not return a successful result. " + reportText + ". The leader must explain why those members were not used; the run is partially completed."
 	} else if sess.CancelReason != "" {
 		failureText = "UltraCode stopped because a required operation failed: " + sess.CancelReason + ". " + reportText
 	} else if usage.BudgetHit != "" {
@@ -471,8 +557,23 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 		status = "Partially completed"
 	}
 	if failureText != "" {
-		planWrite("FAILED · " + failureText)
-		out.send(proto.Event{Type: "error", Kind: "team", Text: failureText})
+		failureCause := failureText
+		planWrite("FAILED · " + failureCause)
+		// Give the Team Leader one final, tool-free turn to explain the interruption.
+		// This is an explanation only: it cannot resume work, call tools, or impersonate
+		// a failed member. Use a short fallback only if the leader cannot answer.
+		if ctx.Err() == nil {
+			if explanation := s.explainUltraFailure(ctx, sess, leader, task, failureCause, reportText, out); explanation != "" {
+				failureText = explanation
+				out.send(proto.Event{Type: "text", Text: explanation})
+				planWrite("LEADER EXPLANATION · " + explanation)
+			} else {
+				failureText = "UltraCode остановился, но лидер не смог объяснить причину сбоя. Проверьте доступность лидирующей модели; подробности выполнения сохранены в PLAN.md."
+				out.send(proto.Event{Type: "error", Kind: "team", Text: failureText})
+			}
+		} else {
+			out.send(proto.Event{Type: "error", Kind: "team", Text: failureText})
+		}
 	} else if status == "Completed" {
 		planWrite("COMPLETED · team results reviewed and integrated")
 	}
@@ -488,6 +589,74 @@ func (s *Server) runUltraTeam(ctx context.Context, sess *session.Session, out *s
 	} else {
 		teamNotice(out, "Status: "+status)
 	}
+}
+
+// explainUltraFailure asks the selected Team Leader to explain why the run stopped.
+// It runs a separate, single-turn, tool-free Agent request with no team tools or project context.
+// If the leader/provider cannot answer, the caller keeps the deterministic fallback message.
+func (s *Server) explainUltraFailure(ctx context.Context, parent *session.Session, leader, task, fallback, report string, out *sse) string {
+	if s.agent == nil || strings.TrimSpace(leader) == "" || ctx.Err() != nil {
+		return ""
+	}
+	prompt := ultraFailurePrompt(task, fallback, report)
+
+	explainSession := &session.Session{
+		ID: "ultra-explain-" + randHex(8), Title: "Explain UltraCode interruption",
+		Mode: parent.Mode, Model: leader, Preset: parent.Preset,
+		Agent: false, TeamMember: true, Workspace: parent.Workspace,
+		AutoTools: map[string]bool{},
+		Messages:  []provider.Message{},
+	}
+	explainAgent := *s.agent
+	explainAgent.Extra = nil
+	explainAgent.Skills = nil
+	explainAgent.Auth = nil
+	explainAgent.Suggest = nil
+	explainAgent.TeamTools = nil
+	explainAgent.TeamPrompt = nil
+	explainAgent.FileTools = nil
+	explainAgent.BeforeFinish = nil
+
+	var answer strings.Builder
+	err := explainAgent.Run(ctx, explainSession, prompt, false, func(ev proto.Event) {
+		switch ev.Type {
+		case "text":
+			answer.WriteString(ev.Text)
+		case "usage":
+			parent.TokensIn += ev.In
+			parent.TokensOut += ev.Out
+			parent.Cost += ev.Cost
+			if ev.Context > 0 {
+				parent.LastIn = ev.Context
+			} else if ev.In > 0 {
+				parent.LastIn = ev.In
+			}
+			ev.Model = leader
+			out.send(ev)
+		}
+	}, func(context.Context, proto.Event) string { return "deny" })
+	if err != nil || ctx.Err() != nil {
+		return ""
+	}
+	result := strings.TrimSpace(answer.String())
+	if result == "" {
+		return ""
+	}
+	return result
+}
+
+// ultraFailurePrompt builds a bounded, explanation-only request for the Team Leader.
+func ultraFailurePrompt(task, failure, report string) string {
+	const maxDetail = 3500
+	details := strings.TrimSpace(failure + "\n\nTeam execution report:\n" + report)
+	if len(details) > maxDetail {
+		details = details[:maxDetail] + "…"
+	}
+	return "The UltraCode team execution has already stopped. Explain the interruption to the user in clear, concise Russian (reply in the user's language if it is not Russian). " +
+		"This is an explanation-only turn. Do not retry the task, delegate, use tools, propose extensions, or claim that unfinished work is complete. " +
+		"State which part failed, the concrete reason if known, what was completed if the report proves it, and what remains unfinished. " +
+		"If the exact cause is unavailable, say that it could not be determined; do not guess. Keep the answer user-facing and avoid internal stack traces or raw technical dumps.\n\n" +
+		"User's original task:\n" + task + "\n\nStop reason and evidence:\n" + details
 }
 
 // compactUltraMessages keeps the visible conversation clean after the agent has used internal

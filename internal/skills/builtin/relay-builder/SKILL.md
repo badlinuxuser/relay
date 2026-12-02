@@ -1,6 +1,6 @@
 ---
 name: relay-builder
-description: Build new abilities for Relay yourself, and repair them. MCP servers (tools for this computer, connectors to outside services such as Telegram, Slack, mail, a calendar, GitHub, a smart-home hub, a database, any API) and skills (written procedures). Use it whenever the user needs something that none of your tools or skills can do, whether they ask for it directly ("make a tool", "connect my GitHub", "сделай инструмент") or only ask for the RESULT ("send this to my Telegram", "what is on my calendar tomorrow", "open YouTube and search for cats", "check the orders in our database", "do the release notes the way we always do"), and when a tool you built fails and must be fixed.
+description: Build or repair reusable capabilities inside Relay when explicitly requested or genuinely needed by Relay itself. Reuse connected MCP connectors and existing tools first. Do not trigger this Skill merely because a user project (such as a Telegram bot, website or script) integrates with an external service.
 ---
 
 # Building skills and capabilities for Relay
@@ -11,31 +11,31 @@ You can extend Relay yourself, so do not ask the user to write code or edit file
 
 Your tools for it:
 
-- `propose_extension`: ask the user whether to build (or fix) something. **Always first.**
+- `propose_extension`: ask before adding or repairing a reusable Relay capability. Use only when the user asks for that Relay capability or Relay itself needs an unavailable integration.
 - `list_extensions`: what exists, where it lives, what this computer has (desktop, Python), the OAuth callback address
 - `create_mcp_server`: write an MCP server (a program) and plug it in, or plug in a remote one by address. **Every server comes with a skill.**
 - `create_skill`: write a skill on its own
 - `read_server`: read the code of a server that was built here (to repair it)
 - `authorize_connector`, `remove_extension`
 
-## 1. Recognise the need
+## 1. Distinguish a user project from a Relay extension
 
-The user does not have to ask for a "tool". Build when the task needs something you do not have and a small program (or a written procedure) would do:
+Do not confuse the software the user asks you to build with a capability that Relay itself needs.
 
-| The user says | What is missing |
-|---|---|
-| "make a tool that ...", "connect my GitHub", "сделай коннектор", "создай скилл" | asked directly |
-| "send this to my Telegram", "напиши мне в телеграм, когда закончишь", "post it to Slack", "reply to that e-mail" | a messenger or mail |
-| "what is on my calendar tomorrow", "добавь встречу", "what are my open issues" | an account or service |
-| "open YouTube and search for cats", "открой Firefox", "show a notification" | control of this computer |
-| "turn off the lights", "check the orders in our database", "what does our API say about order 5" | a device, a database, an API |
-| "do it the way we always do", "always use this checklist" | a **skill** (no code) |
+- If the user asks for an application or project (for example, "make a Telegram bot", "build a website", "write a GitHub automation script"), create that project in the workspace with the normal coding tools. Do NOT propose an MCP server, connector or Skill just because the project integrates with Telegram, GitHub, email or another service.
+- If the user asks Relay to operate an external account/service (for example, "send this message to Telegram", "check my GitHub repositories", "what is on my calendar"), inspect connected MCP connectors and existing tools first. Use a suitable connected connector directly.
+- If the user explicitly asks for a reusable Relay tool, connector or Skill, or Relay itself needs an unavailable capability to complete the request, then this Skill applies.
+- If the user intent is ambiguous and the distinction changes the implementation, ask one short clarification rather than pushing an extension proposal.
 
-Test: can I do it with my tools (files, shell, web) in a reasonable way? If not, offer to build. Do not say "I cannot" or "I have no tool for this" before you have considered this. Look at `references/patterns.md`: it has a recipe for the usual requests.
+A connected connector takes precedence over creating a duplicate. Never replace a suitable GitHub/Telegram/other MCP connector with web_fetch, shell scraping or a newly built connector merely because its tool names are unfamiliar.
 
-## 2. Ask first. Always.
+## 2. Ask before changing Relay, but do not hold the original task hostage
 
-Call `propose_extension` before creating or changing components. Describe the missing user-visible outcome in one short sentence. Choose a broad kind (`skill`, `tool`, `connector`, or `fix`) only as a hint; it does not restrict which components you may create after consent. Nothing is created before the user agrees. **If the user refuses, cancel the whole request.** After consent, do not ask again for permission to create the supporting MCP needed for the agreed capability. Ask at most one or two short questions only when a real design choice depends on the answer.
+Call `propose_extension` before creating or changing a reusable Relay component. Describe the missing user-visible Relay capability, not the user's application. Nothing is created before the user agrees.
+
+If the user declines, do not build or retry the declined capability. Continue the original task with existing tools, connectors or another allowed approach. If the user adds an instruction while declining (for example, "use the GitHub connector instead" or "just build the Telegram bot in this project"), follow it. Explain a genuine limitation only when no acceptable alternative exists.
+
+After consent, do not ask again for permission to create supporting components required for the agreed Relay capability. Ask at most one or two short questions only when a real design choice depends on the answer.
 
 ## 3. Inspect, plan, then build the complete capability
 
@@ -91,7 +91,7 @@ After creation, call `list_extensions` again and verify the server is registered
 
 ## 8. When something you built does not work
 
-Do not give up and do not say you cannot. Read the error. If the cause is the code or the setup (a wrong assumption, a missing module, a variable), call `propose_extension` with kind `fix` (one sentence: what is broken). If the user agrees: `read_server` to see the code, repair it, run `validate_mcp_server`, then `create_mcp_server` with `replace: true`, and run the same call again. If they refuse, the request is cancelled. See the end of `references/patterns.md`.
+Do not give up and do not say you cannot. Read the error. If the cause is the code or the setup (a wrong assumption, a missing module, a variable), call `propose_extension` with kind `fix` (one sentence: what is broken). If the user agrees: `read_server` to see the code, repair it, run `validate_mcp_server`, then `create_mcp_server` with `replace: true`, and run the same call again. If they refuse, leave the broken component unchanged and continue the original task using an alternative where possible. See the end of `references/patterns.md`.
 
 ## Connectors with OAuth
 

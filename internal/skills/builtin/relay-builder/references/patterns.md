@@ -31,6 +31,6 @@ Always look for the SIMPLEST thing that does the job. Most requests need 2 to 5 
 
 Do not give up and do not say that you cannot: repair it (with the user's permission).
 1. Read the error. Common causes: a wrong assumption about this computer (no such program, a path), a missing variable (the user must export it and restart Relay), something printed to stdout, a timeout, an API that works differently than you thought.
-2. `propose_extension` with kind `fix`, one sentence about what is broken. If the user refuses, the request is cancelled.
+2. `propose_extension` with kind `fix`, one sentence about what is broken. If the user refuses, leave it unchanged and continue the original task using an alternative where possible.
 3. `read_server` to see the current code, change it, `create_mcp_server` again with `replace: true` (and the skill again).
 4. Test with the same call that failed.

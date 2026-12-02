@@ -225,3 +225,23 @@ func TestUltraPlanCreatesPlanInWorkspaceAndAppendsActivity(t *testing.T) {
 		t.Errorf("same task should have one PLAN section, got %d", got)
 	}
 }
+
+func TestUltraFailurePromptIsExplanationOnlyAndBounded(t *testing.T) {
+	prompt := ultraFailurePrompt("Build a Telegram bot", "member model-b failed: rate limit", "model-b: failed; model-c: completed")
+	for _, want := range []string{
+		"Build a Telegram bot",
+		"model-b failed: rate limit",
+		"model-c: completed",
+		"explanation-only",
+		"Do not retry the task",
+		"do not guess",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("failure explanation prompt does not contain %q", want)
+		}
+	}
+	large := ultraFailurePrompt("task", "failure", strings.Repeat("x", 5000))
+	if len(large) > 4300 {
+		t.Errorf("failure details should be bounded, prompt length = %d", len(large))
+	}
+}

@@ -9,7 +9,7 @@ import (
 	"relay/internal/settings"
 )
 
-const Version = "0.4.6"
+const Version = "0.4.7"
 
 // UltraWarning is shown before Ultra-Coding is switched on.
 const UltraWarning = "Ultra-Coding sends one task to several models at once and the leader reads all of their answers. " +
@@ -24,7 +24,7 @@ const UltraWarning = "Ultra-Coding sends one task to several models at once and 
 //	text         фрагмент ответа в Text
 //	thinking     фрагмент рассуждений модели в Text (не часть ответа; приходит, только если включено в настройках)
 //	notice       служебное сообщение (Kind: fallback | rate_limit | key_switch | info | team; team: Text is "Status: ...", "Working: ..." or a line of the Ultra-Coding dialogue)
-//	team_usage   расход токенов и стоимость моделей команды Ultra-Coding (In, Out, Cost, Model); входит в итоги, но не в размер контекста
+//	team_usage   расход токенов и стоимость моделей команды Ultra-Coding (In, Out, Cost, Model); Context — размер последнего запроса модели
 //	tool_call    агент вызывает инструмент Tool (Args, Desc)
 //	approval     нужно подтверждение действия; CallID это id для POST /api/approvals/{id}
 //	progress     инструмент Tool сообщает, что делает: Text это подпись, Stage из Stages это шаг
@@ -46,6 +46,7 @@ type Event struct {
 	IsError bool    `json:"is_error,omitempty"`
 	In      int     `json:"in,omitempty"`
 	Out     int     `json:"out,omitempty"`
+	Context int     `json:"context,omitempty"`
 	Cost    float64 `json:"cost,omitempty"`
 	Kind    string  `json:"kind,omitempty"`
 	Slot    int     `json:"slot,omitempty"` // режим сравнения: номер модели, начиная с 1

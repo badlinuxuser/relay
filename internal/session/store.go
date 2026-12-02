@@ -50,6 +50,8 @@ type Session struct {
 	CancelReason string `json:"-"`
 	// UltraDelegated tracks whether the leader has handed substantive work to its selected team.
 	UltraDelegated bool `json:"-"`
+	// TeamMember marks an isolated UltraCode worker Agent; it gets normal agent tools but cannot delegate recursively.
+	TeamMember bool `json:"-"`
 	// Read: what the model has read in this request ("guide", "sdk"), see tools.NeedsRead.
 	Read map[string]bool `json:"-"`
 }

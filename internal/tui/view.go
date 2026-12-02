@@ -183,6 +183,8 @@ func renderEntry(e entry, w int, st styles) []string {
 	case eTeamActivity:
 		label, style := "TEAM", st.soft
 		switch e.activity {
+		case "member":
+			label, style = "MEMBER", st.accentBold
 		case "plan":
 			label, style = "PLAN", st.accentBold
 		case "task":
@@ -239,6 +241,12 @@ func (m model) transcript(w int, st styles) []string {
 func (m model) modelLabel() string {
 	if m.streaming && m.curModel != "" {
 		return m.curModel
+	}
+	if m.mode == "ultra" && m.sess != nil && m.sess.Model != "" {
+		return m.sess.Model
+	}
+	if m.mode == "ultra" && m.curModel != "" {
+		return m.curModel // keep the resolved Team Leader visible after the stream ends
 	}
 	if m.sess != nil && m.sess.Model != "" {
 		return m.sess.Model
@@ -353,10 +361,24 @@ func (m model) sidebar(w, h int, th theme, st styles) []string {
 	if m.sess != nil && m.sess.Agent {
 		agent = "on"
 	}
+	leadKey, teamKey, teamValue := "model", "agent", agent
+	if m.mode == "ultra" {
+		teamKey = "team"
+		leadKey = "lead"
+		teamSize := 1 // the leader is part of the team count
+		if m.sess != nil {
+			teamSize += len(m.sess.Team)
+		}
+		unit := "models"
+		if teamSize == 1 {
+			unit = "model"
+		}
+		teamValue = fmt.Sprintf("%d %s", teamSize, unit)
+	}
 	lines = append(lines, sep,
-		kv("mode", st.accentBold.Render(m.mode)),
-		kv("model", st.text.Render(shorten(m.modelLabel(), w-11))),
-		kv("agent", st.text.Render(agent)),
+		kv("mode", st.accentBold.Render(displayModeName(m.mode))),
+		kv(leadKey, st.text.Render(shorten(m.modelLabel(), w-11))),
+		kv(teamKey, st.text.Render(teamValue)),
 		kv("folder", st.text.Render(shortLeft(shortPath(m.folder()), w-11))),
 		kv("tokens", st.text.Render(humanTokens(m.totIn)+" / "+humanTokens(m.totOut))),
 		kv("context", st.text.Render(humanTokens(m.ctxTokens))),
@@ -396,16 +418,29 @@ func (m model) header(st styles) string {
 	if m.sess != nil && m.sess.Agent {
 		agent = "on"
 	}
-	modeLabel := st.accent.Render(m.mode)
+	modeLabel := st.accent.Render(displayModeName(m.mode))
 	if m.mode == "ultra" {
 		modeLabel = m.ultraLabel()
 	}
 	if _, on := m.transition(); on {
 		modeLabel = st.dim.Render(displayModeName(m.transFrom)) + st.dim.Render(" → ") + st.accentBold.Render(displayModeName(m.mode))
 	}
+	teamLabel, teamValue := "agent ", agent
+	if m.mode == "ultra" {
+		teamLabel = "team "
+		teamSize := 1
+		if m.sess != nil {
+			teamSize += len(m.sess.Team)
+		}
+		unit := "models"
+		if teamSize == 1 {
+			unit = "model"
+		}
+		teamValue = fmt.Sprintf("%d %s", teamSize, unit)
+	}
 	s := " " + st.accentBold.Render("◆ Relay") + "  " +
 		st.dim.Render("mode ") + modeLabel + "  " +
-		st.dim.Render("agent ") + st.text.Render(agent)
+		st.dim.Render(teamLabel) + st.text.Render(teamValue)
 	if m.cl == nil {
 		s += st.dim.Render("  connecting…")
 	}

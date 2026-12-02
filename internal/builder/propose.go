@@ -26,9 +26,8 @@ type proposeArgs struct {
 func (t *propose) Spec() provider.ToolSpec {
 	return provider.ToolSpec{
 		Name: ToolPropose,
-		Description: "Use this BEFORE creating or changing any capability that Relay does not already have. Ask about the user-visible result, not the implementation. " +
-			"A single request may require a skill, one or more MCP tools/connectors, or both; decide the components yourself after checking what already exists. " +
-			"Nothing is created before the user agrees here. If they agree, load relay-builder and implement the complete requested capability, reusing existing components; if they refuse, cancel the request.",
+		Description: "Use this only when the user explicitly asks for a reusable capability inside Relay, or when Relay itself must perform an operation and no existing tool or connector can do it. Do NOT use this just because the user's project (such as a Telegram bot, website or script) integrates with an external service. Check existing connectors first. " +
+			"Ask about the user-visible result, not the implementation. Nothing is created before the user agrees. If they agree, load relay-builder and implement the requested Relay capability, reusing existing components. If they decline, do not build it; continue the original task using an available alternative or explain the remaining limitation.",
 		Schema: mkSchema(map[string]any{
 			"what": str("What is missing, in one short sentence, from the user's point of view (e.g. \"send messages to your Telegram\", \"read your Google Calendar\")."),
 			"kind": map[string]any{"type": "string", "enum": []string{"tool", "connector", "skill", "fix"},
@@ -45,11 +44,11 @@ func (t *propose) OnceOnly() bool { return false }
 // IsBuildOffer: once the user agreed, building is allowed in this request.
 func (t *propose) IsBuildOffer() bool { return true }
 
-// CancelsRequest: a refusal ends the whole request.
-func (t *propose) CancelsRequest() bool { return true }
+// Declining an optional Relay extension does not cancel the user's original task.
+func (t *propose) CancelsRequest() bool { return false }
 
 func (t *propose) DeniedMessage() string {
-	return "The user refused, so the request is cancelled. Do not continue the task and do not look for another way."
+	return "The user declined this Relay extension. Do not build it. Continue the original task using existing tools, connectors or another allowed approach; explain any remaining limitation."
 }
 
 func (t *propose) Describe(a json.RawMessage) string {
@@ -57,12 +56,12 @@ func (t *propose) Describe(a json.RawMessage) string {
 	_ = json.Unmarshal(a, &v)
 	kind := strings.TrimSpace(v.Kind)
 	if kind == "fix" {
-		return fmt.Sprintf("A tool does not work: %s. Let the agent repair it now? (If you refuse, the request is cancelled.)", oneLine(v.What, 160))
+		return fmt.Sprintf("A Relay capability does not work: %s. Let the agent repair it? (Declining leaves it unchanged.)", oneLine(v.What, 160))
 	}
 	if kind == "" {
 		kind = "tool"
 	}
-	return fmt.Sprintf("Relay has no %s for this: %s. Build one now? (If you refuse, the request is cancelled.)", kind, oneLine(v.What, 160))
+	return fmt.Sprintf("Relay has no %s for this: %s. Build one now? (Declining will not cancel your original task.)", kind, oneLine(v.What, 160))
 }
 
 func (t *propose) Run(ctx context.Context, a json.RawMessage) (string, error) {

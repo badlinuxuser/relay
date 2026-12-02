@@ -337,9 +337,9 @@ type plainTool struct{ fakeTool }
 type offerTool struct{ fakeTool }
 
 func (offerTool) IsBuildOffer() bool    { return true }
-func (offerTool) CancelsRequest() bool  { return true }
+func (offerTool) CancelsRequest() bool  { return false }
 func (offerTool) OnceOnly() bool        { return true }
-func (offerTool) DeniedMessage() string { return "REFUSED: the request is cancelled" }
+func (offerTool) DeniedMessage() string { return "REFUSED: continue the original task another way" }
 
 // buildTool is a tool that builds (like create_mcp_server).
 type buildTool struct {
@@ -390,7 +390,7 @@ func toolResults(s *session.Session) []string {
 	return out
 }
 
-func TestRefusingToBuildCancelsTheWholeRequest(t *testing.T) {
+func TestRefusingToBuildOfferDoesNotCancelTheOriginalRequest(t *testing.T) {
 	var requests int32
 	var ran int32
 	a, s := newAgent(t, 6, func(w http.ResponseWriter, body string, n int) {
@@ -400,22 +400,19 @@ func TestRefusingToBuildCancelsTheWholeRequest(t *testing.T) {
 	a.Extra = func() []tools.Tool {
 		return []tools.Tool{&offerTool{fakeTool{"propose_thing", true, &ran}}, &plainTool{fakeTool{"other_tool", false, &ran}}}
 	}
-	evs, err := runWith(t, a, s, func(context.Context, proto.Event) string { return "deny" })
+	_, err := runWith(t, a, s, func(context.Context, proto.Event) string { return "deny" })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := atomic.LoadInt32(&requests); got != 1 {
-		t.Fatalf("after a refusal the model must not be asked again: %d requests", got)
+	if got := atomic.LoadInt32(&requests); got != 2 {
+		t.Fatalf("after declining an optional proposal the model should continue the original task: %d requests", got)
 	}
-	if atomic.LoadInt32(&ran) != 0 {
-		t.Fatal("neither the refused tool nor the rest of the step may run")
+	if atomic.LoadInt32(&ran) != 1 {
+		t.Fatal("the declined proposal must not run, but the alternative task should run")
 	}
 	res := toolResults(s)
-	if len(res) != 2 || !strings.Contains(res[0], "REFUSED") || !strings.Contains(res[1], "Skipped") {
-		t.Fatalf("every call has an answer (the history must stay valid): %q", res)
-	}
-	if !strings.Contains(notices(evs), "Cancelled") {
-		t.Errorf("the user is told that the request was cancelled: %q", notices(evs))
+	if len(res) != 2 || !strings.Contains(res[0], "REFUSED") || res[1] != "ran other_tool" {
+		t.Fatalf("the model should receive the refusal and continue with the alternative: %q", res)
 	}
 }
 
@@ -532,5 +529,37 @@ func TestOnceOnlyToolCannotBeBypassedBySessionAutoApproval(t *testing.T) {
 	}
 	if asked != 1 || atomic.LoadInt32(&ran) != 1 {
 		t.Fatalf("once-only approval: asked=%d ran=%d", asked, ran)
+	}
+}
+
+func TestDenyWithContextDoesNotCancelOriginalRequest(t *testing.T) {
+	var offered int32
+	a, s := newAgent(t, 4, func(w http.ResponseWriter, body string, n int) {
+		if n == 1 {
+			script([][2]string{{"propose_thing", "{}"}})(w, body, n)
+			return
+		}
+		chunk(w, `{"content":"I will build the bot in the workspace instead."}`, "stop")
+		done(w)
+	})
+	a.Suggest = func() bool { return true }
+	a.Extra = func() []tools.Tool {
+		return []tools.Tool{&offerTool{fakeTool: fakeTool{"propose_thing", true, &offered}}}
+	}
+	_, err := runWith(t, a, s, func(_ context.Context, ev proto.Event) string {
+		if ev.Tool == "propose_thing" {
+			return "deny_with_context:Do not create a Relay extension; build the Telegram bot in the workspace."
+		}
+		return "allow"
+	})
+	if err != nil {
+		t.Fatalf("declining with replacement guidance must not cancel the request: %v", err)
+	}
+	res := toolResults(s)
+	if len(res) == 0 || !strings.Contains(res[0], "Do not create a Relay extension") || !strings.Contains(res[0], "NOT executed") {
+		t.Fatalf("the model must receive the denial and user guidance: %#v", res)
+	}
+	if atomic.LoadInt32(&offered) != 0 {
+		t.Fatal("declined extension action must not run")
 	}
 }

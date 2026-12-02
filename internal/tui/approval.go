@@ -16,12 +16,19 @@ var approvalOptions = []approvalOption{
 	{"allow", []string{"y", "Y", "н", "Н"}, "y"},
 	{"always", []string{"a", "A", "ф", "Ф"}, "a"},
 	{"deny", []string{"n", "N", "т", "Т", "esc"}, "n"},
+	{"steer", []string{"i", "I", "ш", "Ш"}, "i"},
 }
 
 // approvalKey handles a key while the list is open and returns the decision
 // ("allow", "always", "deny") once there is one, otherwise "".
 func (m *model) approvalKey(key string) string {
 	n := len(approvalOptions)
+	if m.approval != nil && (m.approval.Tool == "oauth_connect" || m.approval.Tool == "switch_model") {
+		n = 3
+		if m.appSel >= n {
+			m.appSel = n - 1
+		}
+	}
 	switch key {
 	case "up":
 		m.appSel = (m.appSel + n - 1) % n
@@ -33,7 +40,10 @@ func (m *model) approvalKey(key string) string {
 		if m.scrollKey(key) {
 			return ""
 		}
-		for _, o := range approvalOptions {
+		for i, o := range approvalOptions {
+			if m.approval != nil && (m.approval.Tool == "oauth_connect" || m.approval.Tool == "switch_model") && i >= 3 {
+				continue
+			}
 			for _, k := range o.keys {
 				if k == key {
 					return o.decision
@@ -59,6 +69,10 @@ func approvalLabel(i int, tool string) string {
 			return "Always allow this tool in this session"
 		}
 		return "Always allow " + tool + " in this session"
+	case 2:
+		return "Deny"
+	case 3:
+		return "Deny + add instruction"
 	}
 	return "Deny"
 }
@@ -75,7 +89,7 @@ func (m model) approvalLines(w, maxH int, st styles) []string {
 	if strings.HasPrefix(toolLabel, "mcp__") || toolLabel == "create_mcp_server" || toolLabel == "validate_mcp_server" || toolLabel == "create_skill" {
 		toolLabel = "Relay capability"
 	}
-	hint := "↑↓ select · enter confirm · y once · a always · n deny"
+	hint := "↑↓ select · enter confirm · y once · a always · n deny · i add instruction"
 	if ev.Tool == "oauth_connect" {
 		hint = "↑↓ select · enter confirm · y/a approve once · n deny"
 	}
@@ -86,7 +100,11 @@ func (m model) approvalLines(w, maxH int, st styles) []string {
 		what = ev.Args
 	}
 	lines := []string{head}
-	descMax := min(4, max(0, maxH-1-len(approvalOptions)))
+	options := approvalOptions
+	if ev.Tool == "oauth_connect" || ev.Tool == "switch_model" {
+		options = approvalOptions[:3]
+	}
+	descMax := min(4, max(0, maxH-1-len(options)))
 	shown := wrapText(what, max(10, w-4))
 	truncated := len(shown) > descMax
 	if truncated {
@@ -100,11 +118,11 @@ func (m model) approvalLines(w, maxH int, st styles) []string {
 	}
 
 	labelW := 0
-	for i := range approvalOptions {
+	for i := range options {
 		labelW = max(labelW, runeLen(approvalLabel(i, ev.Tool)))
 	}
 	labelW = min(labelW, max(14, w-8))
-	for i, o := range approvalOptions {
+	for i, o := range options {
 		label := padRight(shorten(approvalLabel(i, ev.Tool), labelW), labelW)
 		if i == m.appSel {
 			lines = append(lines, st.accentBold.Render("❯ "+label)+"  "+st.dim.Render(o.hint))

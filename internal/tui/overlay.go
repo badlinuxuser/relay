@@ -179,7 +179,21 @@ func (m model) overlayLines(w, maxH int, st styles) []string {
 // handled=false lets the key go on (typing into the input line).
 func (m *model) overlayKey(key string) (handled bool, cmd tea.Cmd) {
 	if m.approval != nil {
+		if m.approvalCompose {
+			if key == "esc" {
+				m.approvalCompose = false
+				m.input.SetValue("")
+				return true, nil
+			}
+			return false, nil // type the replacement instruction into the normal input line
+		}
 		if decision := m.approvalKey(key); decision != "" {
+			if decision == "steer" {
+				m.approvalCompose = true
+				m.input.SetValue("")
+				m.input.CursorEnd()
+				return true, nil
+			}
 			return true, m.decide(decision)
 		}
 		return true, nil // nothing else works while the agent waits
@@ -225,7 +239,7 @@ func (m *model) decide(decision string) tea.Cmd {
 	}
 	ev := m.approval
 	id := ev.CallID
-	m.approval, m.appSel = nil, 0
+	m.approval, m.appSel, m.approvalCompose = nil, 0, false
 	m.mc.react("noticed", 1500*time.Millisecond, "")
 	if ev.Tool == "oauth_connect" && strings.HasPrefix(id, "oauth:") {
 		server := strings.TrimPrefix(id, "oauth:")
@@ -284,9 +298,18 @@ func (m *model) click(x, y int) (bool, tea.Cmd) {
 	if m.approval != nil {
 		lines := m.approvalLines(w, bodyH, st)
 		n := len(approvalOptions)
+		if m.approval.Tool == "oauth_connect" || m.approval.Tool == "switch_model" {
+			n = 3
+		}
 		i := y - 1 - (bodyH - len(lines)) - (len(lines) - n) // the options are the last n lines
 		if i < 0 || i >= n {
 			return true, nil // clicks elsewhere do nothing while the agent waits
+		}
+		if approvalOptions[i].decision == "steer" {
+			m.approvalCompose = true
+			m.input.SetValue("")
+			m.input.CursorEnd()
+			return true, nil
 		}
 		return true, m.decide(approvalOptions[i].decision)
 	}

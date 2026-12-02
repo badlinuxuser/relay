@@ -18,6 +18,7 @@ func TestApprovalHotkeys(t *testing.T) {
 		"y": "allow", "Y": "allow", "н": "allow",
 		"a": "always", "A": "always", "ф": "always",
 		"n": "deny", "N": "deny", "т": "deny", "esc": "deny",
+		"i": "steer", "I": "steer", "ш": "steer",
 		// other keys must do nothing; in particular letters of the word "esc"
 		"e": "", "s": "", "c": "", "x": "", "ctrl+a": "", "tab": "", " ": "",
 	} {
@@ -38,13 +39,18 @@ func TestApprovalListNavigation(t *testing.T) {
 	if got := m.approvalKey("enter"); got != "deny" {
 		t.Errorf("enter on the third line: %q", got)
 	}
+	m.approvalKey("down") // fourth row
 	m.approvalKey("down") // wraps to the first
 	if got := m.approvalKey("enter"); got != "allow" {
 		t.Errorf("after wrapping: %q", got)
 	}
 	m.approvalKey("up") // wraps to the last
-	if got := m.approvalKey("enter"); got != "deny" {
+	if got := m.approvalKey("enter"); got != "steer" {
 		t.Errorf("up from the first line: %q", got)
+	}
+	m.approvalKey("up")
+	if got := m.approvalKey("enter"); got != "deny" {
+		t.Errorf("third line: %q", got)
 	}
 	m.approvalKey("up")
 	if got := m.approvalKey("enter"); got != "always" {
@@ -57,7 +63,7 @@ func TestApprovalListIsDrawnAboveInput(t *testing.T) {
 	m.input.SetValue("half typed message")
 	out := m.View()
 	for _, want := range []string{"approval needed", "run_shell", "run: go test ./... && go vet ./...",
-		"❯ Allow once", "Always allow run_shell in this session", "Deny", "Choose an action in the list above"} {
+		"❯ Allow once", "Always allow run_shell in this session", "Deny", "Deny + add instruction", "Choose an action in the list above"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view lacks %q", want)
 		}
@@ -82,7 +88,7 @@ func TestApprovalLongDescriptionIsCut(t *testing.T) {
 	m := approvalModel()
 	m.approval.Desc = strings.Repeat("very long command ", 80)
 	lines := m.approvalLines(60, 20, newStyles(themeFor("small", 0)))
-	if len(lines) > 1+4+3 {
+	if len(lines) > 1+4+4 {
 		t.Errorf("list too tall: %d lines", len(lines))
 	}
 	if !strings.Contains(strings.Join(lines, "\n"), "…") {
@@ -138,7 +144,36 @@ func TestApprovalHidesMCPBuilderToolNames(t *testing.T) {
 	if strings.Contains(lines, "validate_mcp_server") || !strings.Contains(lines, "Relay capability") {
 		t.Fatalf("internal builder tool name leaked into approval UI: %s", lines)
 	}
-	if !strings.Contains(lines, "Allow this time only") {
+	if !strings.Contains(lines, "Allow once") {
 		t.Fatalf("approval option should use a user-facing label: %s", lines)
+	}
+}
+
+func TestApprovalCanEnterInstructionComposeMode(t *testing.T) {
+	m := approvalModel()
+	m.approvalCompose = true
+	m.input.SetValue("Use the GitHub connector instead")
+	out := m.View()
+	if !strings.Contains(out, "Use the GitHub connector instead") {
+		t.Fatal("instruction text should be editable while approval remains pending")
+	}
+	if m.approval == nil {
+		t.Fatal("pending approval must remain open until the instruction is submitted")
+	}
+}
+
+func TestSpecialApprovalsDoNotExposeSteeringRowOrPanic(t *testing.T) {
+	for _, tool := range []string{"oauth_connect", "switch_model"} {
+		m := approvalModel()
+		m.approval.Tool = tool
+		lines := m.approvalLines(100, 20, newStyles(themeFor("small", 0)))
+		if strings.Contains(strings.Join(lines, "\\n"), "Deny + add instruction") {
+			t.Fatalf("%s must keep its dedicated three-choice approval flow", tool)
+		}
+		m.approvalKey("down")
+		m.approvalKey("down")
+		if got := m.approvalKey("enter"); got != "deny" && tool == "oauth_connect" {
+			t.Fatalf("%s: expected deny on third row, got %q", tool, got)
+		}
 	}
 }

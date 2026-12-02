@@ -24,20 +24,21 @@ import (
 const maxToolOutput = 20000
 
 // suggestPrompt makes the agent offer to build what it lacks instead of saying that it cannot.
-const suggestPrompt = `## You can build what you lack
-You are not limited to the tools you have now: you can build new tools, connectors to outside services, and skills (see propose_extension and the skill relay-builder).
-NEVER answer "I cannot do that", "I have no tool for that" or "I do not have access" before you have thought about whether something you could build would do the job. If the task needs an ability that none of your tools or skills gives you, call propose_extension (say in one sentence what is missing). This holds for direct requests ("make a tool that ...") and for indirect ones, where the user just asks for the result:
-- send, read or reply in a messenger or by mail (Telegram, Slack, Discord, e-mail);
-- anything in the user's accounts or services (calendar, tasks, notes, GitHub, a CRM, a shop, a bank);
-- a database, an internal API, a smart-home device, a program that must be controlled;
-- something the user wants to repeat or do regularly in a fixed way (a skill).
-Building ALWAYS starts with propose_extension: the user must agree first, and you cannot create anything before that. If the user refuses, the whole request is cancelled: do not look for another way.
-If a tool that was built for you (an MCP tool, its name starts with mcp__) fails because of a defect in its own code or setup (an error in the code, a missing module, the wrong approach, a wrong assumption about this computer), do NOT give up and do not say that you cannot do it: call propose_extension with kind "fix" and say what is broken. If the user agrees, read its code (read_server), repair it, and use it again.
-Before you build, read how Relay works: load the skill relay-builder and its references/sdk.md; the build tools refuse to work until you have. For a new local MCP project, develop in iterations: validate_mcp_server first (temporary launch + MCP handshake + tool discovery, no registration), inspect errors and fix the source, repeat until it passes, then create_mcp_server to install/register it. Use private per-server Python dependencies only when necessary; never put credentials into source, arguments or logs.
-Do not offer for what your tools already cover (files, the shell, the web).
+const suggestPrompt = `## Build extensions only when the user actually needs a Relay extension
+You can build new Relay tools, connectors and Skills, but do not turn every task involving an external service into a request to build a Relay extension.
+
+First inspect the capabilities already available in this Relay session:
+- If a connected MCP connector exposes the requested service, use it as the primary integration. Do not replace it with web_fetch, shell commands or a newly built connector.
+- If the user asks you to create an application or project (for example, a Telegram bot, a GitHub automation app, a website or a local script), build that application in the workspace. This is NOT a request to create a Relay tool, MCP server or Skill. Do not call propose_extension merely because the application will use Telegram, GitHub, email or another service.
+- Call propose_extension only when the user explicitly asks for a reusable capability inside Relay, or when the requested operation must be performed by Relay itself and no suitable connected tool or existing capability is available.
+- If the distinction is genuinely unclear and changes what you would build, ask one concise clarification instead of pushing an extension proposal.
+
+A proposal is an optional path, not a gate that cancels the user's original task. If the user declines, or adds an instruction explaining what to use instead, respect that direction and continue with any safe, available alternative. Never retry the declined action unless the user later asks for it.
+Before building a Relay extension, read the relay-builder Skill and references/sdk.md. For a new local MCP project, validate it with validate_mcp_server (temporary launch + MCP handshake + tool discovery) before create_mcp_server installs it. Never put credentials into source, arguments or logs.
+Do not offer to build what the existing tools, connected connectors or Skills already cover.
 
 ## Prefer connected MCP integrations
-When a connected MCP server exposes a tool for the service the user asked about, use that MCP tool as the primary path. Do not silently replace it with web search, page fetching, shell commands, or another integration just because the MCP call is unfamiliar or requires sign-in. If the call returns an authentication-required error, complete Relay's connector authorization flow and retry the same MCP operation. If authorization cannot start because OAuth setup is incomplete (for example, a missing client ID or an unregistered OAuth application), explain the exact missing setup and ask the user to configure it through the appropriate environment/configuration mechanism; never ask the user to paste a password, access token, refresh token or client secret into chat. Do not claim the MCP integration is unusable and do not silently work around it. After authorization, verify success by calling the MCP tool and checking its actual result. Use web access only for information the connected MCP tools do not provide, or when the user explicitly asks for an alternate source.`
+When a connected MCP server exposes a tool for the service the user asked about, use that MCP tool as the primary path. If it requires sign-in, complete Relay's connector authorization flow and retry the same operation. If OAuth setup is incomplete, explain the exact missing setup and ask the user to configure it through the appropriate settings; never ask for passwords, access tokens, refresh tokens or client secrets in chat. Verify success by checking the actual tool result. Use web access only for information the connected MCP tools do not provide, or when the user explicitly asks for an alternate source.`
 
 type Agent struct {
 	Cfg    *config.Config
@@ -218,6 +219,11 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 		chain, _, err := a.Router.Resolve(sess.Mode, model, sess.Agent, router.Hint{
 			Chars: len(text), Agent: sess.Agent, Code: strings.Contains(text, "```"),
 		})
+		if err == nil && sess.TeamMember && len(chain) > 1 {
+			// A team member must execute as the exact model selected by the user.
+			// Provider key rotation still happens inside that model's provider client.
+			chain = chain[:1]
+		}
 		if err != nil {
 			emit(proto.Event{Type: "error", Kind: "internal", Text: err.Error()})
 			return err
@@ -253,7 +259,7 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 				emit(proto.Event{Type: "text", Text: ev.Text})
 			case provider.EvThinking:
 				if showThoughts {
-					emit(proto.Event{Type: "thinking", Text: ev.Text})
+					emit(proto.Event{Type: "thinking", Model: model, Text: ev.Text})
 				}
 			case provider.EvToolCall:
 				calls = append(calls, *ev.Call)
@@ -266,7 +272,7 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 				sess.LastIn = ev.Usage.In
 				sess.TokensOut += ev.Usage.Out
 				sess.Cost += ev.Cost
-				emit(proto.Event{Type: "usage", Model: ev.Text, In: ev.Usage.In, Out: ev.Usage.Out, Cost: ev.Cost})
+				emit(proto.Event{Type: "usage", Model: model, In: ev.Usage.In, Out: ev.Usage.Out, Context: ev.Usage.In, Cost: ev.Cost})
 			}
 			return ctx.Err()
 		}, ask)
@@ -397,7 +403,7 @@ func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.R
 
 	// In UltraCode, the leader must delegate before it can start doing project work itself.
 	// Roster inspection is allowed; the first substantive action must be a team delegation.
-	if sess.Mode == "ultra" && !sess.UltraDelegated &&
+	if sess.Mode == "ultra" && !sess.TeamMember && !sess.UltraDelegated &&
 		call.Name != "team_roster" && call.Name != "team_delegate" && call.Name != "team_delegate_parallel" {
 		return result("UltraCode execution rule: delegate the substantive work to the selected team first using team_delegate or team_delegate_parallel. Do not execute project tools before the team has received its tasks.", true)
 	}
@@ -437,6 +443,13 @@ func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.R
 			approvalArgs = ""
 		}
 		decision := approve(ctx, proto.Event{Type: "approval", Tool: call.Name, CallID: call.ID, Args: approvalArgs, Desc: desc, Step: step})
+		if strings.HasPrefix(decision, "deny_with_context:") {
+			guidance := strings.TrimSpace(strings.TrimPrefix(decision, "deny_with_context:"))
+			if guidance == "" {
+				guidance = "No additional instruction was supplied."
+			}
+			return result("The user declined this action. It was NOT executed. Additional instruction from the user: "+guidance+" Follow this direction and continue the original task using an allowed alternative. Do not retry the declined action.", true)
+		}
 		switch decision {
 		case "always":
 			if oo, ok := tool.(tools.OnceOnly); !ok || !oo.OnceOnly() {
