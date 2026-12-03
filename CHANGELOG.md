@@ -1,3 +1,5 @@
+# Changelog
+
 ## 0.4.7 — UltraCode UI attribution and live usage
 
 - Narrow extension proposals to actual Relay capabilities: building a Telegram bot, website, local script or other user project no longer triggers an unsolicited MCP/Skill proposal just because it uses an external service.
@@ -24,20 +26,15 @@
 - The Ultra-Coding model-selection list (`/team`) can now be filtered by typing, the same way `/models` works; esc or choosing a model clears the search text.
 - The `ultracode` label in the header now animates its colour gradient (it used to be a fixed rainbow per letter, with no movement over time).
 
-## Unreleased — Ultra-Coding refinements
+## 0.4.x — Ultra-Coding refinements (between 0.4.1 and 0.4.5; shipped, not separately version-tagged)
 
 - Ultra palette now transitions through the Small/Medium/Hard colours: green → purple → red → green; Maximum's rainbow is excluded.
 - The public mode command is `/mode ultracode` (the old `/mode ultra` remains an alias; internal/API mode id stays `ultra`).
 - Strengthened leader instructions: direct user address to the leader means the whole team is being addressed, not a request for solo execution.
-
-## Unreleased — Ultra-Coding thoughts and persistent plans
-
 - Ultra-Coding now streams the Team Leader's reasoning as separate `thinking` events only when the global **Show thoughts** setting is enabled (`/thoughts on|off`). Team stages and model calls remain visible regardless of that setting.
 - The leader's thoughts retain their own dimmed visual block and model label; they are not merged into the final answer or activity events.
 - `PLAN.md` is now persistent across UltraCode requests. Existing content is preserved, each new task receives a separate section, and execution events append to the current log instead of replacing the project plan.
 - The leader prompt now requires reading the existing plan first, reusing relevant work, and updating an existing task section for retries/continuations rather than repeating the plan.
-
-# Changelog
 
 ## 0.4.1 — Ultra-Coding leadership and quiet execution
 

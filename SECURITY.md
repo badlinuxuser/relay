@@ -1,4 +1,4 @@
-# Relay security notes (0.4.0)
+# Relay security notes (0.4.7)
 
 Relay is a local-first agent runtime. Tools and MCP servers can perform actions outside the model, so tool execution is treated as a security boundary. This document describes implemented controls and their limits; it is not a certification or a claim that Relay is safe to run untrusted code.
 

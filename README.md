@@ -1,27 +1,75 @@
+<p align="center">
+  <img alt="Anthropic Claude" src="https://img.shields.io/badge/Anthropic-Claude-D97757?style=flat-square">
+  <img alt="OpenAI" src="https://img.shields.io/badge/OpenAI-GPT-10A37F?style=flat-square">
+  <img alt="Google Gemini" src="https://img.shields.io/badge/Google-Gemini-4285F4?style=flat-square">
+  <img alt="xAI Grok" src="https://img.shields.io/badge/xAI-Grok-111111?style=flat-square">
+  <img alt="DeepSeek" src="https://img.shields.io/badge/DeepSeek-4D6BFE?style=flat-square">
+  <img alt="OpenRouter" src="https://img.shields.io/badge/OpenRouter-6467F2?style=flat-square">
+  <img alt="Ollama" src="https://img.shields.io/badge/Ollama-local-000000?style=flat-square">
+  <img alt="llama.cpp" src="https://img.shields.io/badge/llama.cpp-local-8A2BE2?style=flat-square">
+<p align="center">
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=flat-square&logo=go&logoColor=white">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white">
+  <img alt="HTML5" src="https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white">
+  <img alt="CSS3" src="https://img.shields.io/badge/CSS3-1572B6?style=flat-square&logo=css3&logoColor=white">
+  <img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black">
+</p>
+
 <h1 align="center">Relay</h1>
 
 <p align="center">
-  <b>One terminal for every AI model: local and cloud, with a coding agent and a mascot that lives in your TUI.</b>
+  <b>Your local-first AI workstation — every agent, every provider.</b>
 </p>
-
-<p align="center"><i>Faster. Closer. Together.</i></p>
 
 <p align="center">
-  <img alt="Go 1.24.2+" src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go&logoColor=white">
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange">
-  <img alt="Platforms" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.4.7-blue?style=flat-square">
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange?style=flat-square">
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey?style=flat-square">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-brightgreen?style=flat-square">
 </p>
 
-<!--
-TODO: put a demo GIF here (record with `vhs` or asciinema + agg):
-startup, ctrl+t mode switch with the colour wave, an answer, the agent running a tool.
-<p align="center"><img src="docs/demo.gif" alt="Relay demo" width="800"></p>
--->
-
-**Relay** is a terminal launcher and router for AI models. Local models (Ollama, llama.cpp, LM Studio, vLLM) and cloud APIs (Anthropic, OpenAI, Gemini, Grok, DeepSeek, OpenRouter) live in one interface, with a coding agent that can use MCP tools and an OpenAI-compatible gateway for your own scripts. It is a single Go binary.
+**Relay** is a terminal launcher and router for AI models. Local models (Ollama, llama.cpp, LM Studio, vLLM) and cloud APIs (Anthropic, OpenAI, Gemini, Grok, DeepSeek, OpenRouter) live in one interface, with a coding agent that can use MCP tools and an OpenAI-compatible gateway for your own scripts. It is a single Go binary, and nothing leaves your machine unless a provider you picked needs to see it.
 
 > [!WARNING]
-> **Built with AI.** Relay is developed with the help of AI. It is a young project in active development: there is no stable release yet, behaviour and configuration may change between commits, and bugs are likely. Please review the code before you trust it with your API keys, and read every agent command before you confirm it. Bug reports and feedback are very welcome!
+> **Built with AI.** Relay is developed with the help of AI. It is a young project in active development: behaviour and configuration may change between releases, and bugs are likely. Please review the code before you trust it with your API keys, and read every agent command before you confirm it. Bug reports and feedback are very welcome!
+
+---
+
+<h3 align="center">Any model. Any provider. One agent.</h3>
+
+<p align="center">Point Relay at a local model or a cloud key and it becomes a full coding agent: file tools, shell, web, MCP — the same agent loop, whoever is answering.</p>
+
+<!--
+TODO: demo video — switching between a local Ollama model and a cloud model mid-session,
+both running the same agent loop with tools. Record with `vhs` or asciinema + agg.
+<p align="center"><img src="docs/demo-agent.gif" alt="Any model as an agent" width="800"></p>
+-->
+
+<h3 align="center">Build your own tools and skills, with the model</h3>
+
+<p align="center">Ask Relay's agent to connect a service or automate a chore, and it writes the MCP server or Agent Skill itself, asks for approval, and repairs what it built if something breaks.</p>
+
+<!--
+TODO: demo video — "connect my GitHub" / "make a tool that keeps notes in a folder",
+approval prompt, the new tool showing up in /tools.
+<p align="center"><img src="docs/demo-builder.gif" alt="Building tools and skills" width="800"></p>
+-->
+
+<h3 align="center">
+  <img src="https://readme-typing-svg.demolab.com?font=Press+Start+2P&size=30&duration=2200&pause=900&color=FF4D6A,A07CFF,67DD5D,FFD166,06D6A0&center=true&vCenter=true&width=480&height=70&lines=ULTRACODE" alt="ULTRACODE">
+</h3>
+
+<!--
+TODO: demo video — switching on UltraCode, picking a team, PLAN.md being written,
+the live PLAN/TASK/CALL/RESULT/REVIEW activity feed.
+<p align="center"><img src="docs/demo-ultracode.gif" alt="UltraCode team mode" width="800"></p>
+-->
+
+<p align="center"><sub>
+A whole coding team in your terminal: the model you choose becomes the <b>lead</b>, and 2 to 8 further models you pick join as the team. The lead writes the plan, hands out tasks, reviews what comes back, resolves contradictions and assembles the final result — it never does the work itself. Live PLAN / TASK / CALL / RESULT / REVIEW events stream as it happens, with a shared token and budget cap for the whole team. <code>/mode ultracode</code>, the <b>ULTRA-CODE</b> button, or <code>/team</code>.
+</sub></p>
+
+---
 
 ## Why Relay
 
@@ -30,12 +78,14 @@ startup, ctrl+t mode switch with the colour wave, an answer, the agent running a
 - **Doesn't stop at limits.** When a model fails (a limit, no credit, a server error) Relay offers the next model of the same provider, and tells you if the whole provider is down; several API keys per provider with automatic rotation, token and cost tracking.
 - **Local and cloud side by side.** Start Ollama or llama.cpp from inside Relay with a readiness check, compare answers from several models with one command.
 - **A coding agent with guardrails.** A "model → tool → result" loop with file, search, shell, web and MCP tools. Limited to the working folder; writes, shell and MCP always ask first.
+- **Build your own tools.** Ask the agent to connect a service or automate a chore, and it writes the MCP server or skill itself, with your approval.
+- **UltraCode.** A team of 2 to 8 models you pick, led by the model you chose: it plans, delegates, reviews and assembles, with a shared budget.
 - **Your own gateway.** The backend speaks the OpenAI API, so any other program can work through Relay.
 - **A mascot.** It reacts to what is happening (tool call, error, answer, long silence) and is repainted by a wave when you change mode.
 
 ## Installation
 
-There are no releases yet, so Relay is installed by building it from source. It takes about a minute and works the same on Linux and Windows.
+There are no packaged releases yet, so Relay is installed by building it from source. It takes about a minute and works the same on Linux and Windows.
 
 ### Requirements
 
@@ -225,6 +275,19 @@ If the model calls a protected tool, the request pauses, asks for OAuth-start ap
 
 Sends one prompt to several models at once.
 
+## UltraCode — a team of models led by the one you picked
+
+`/mode ultracode`, the **ULTRA-CODE** button under an answer in ordinary chat, or `/team` to pick the team while the mode is already on.
+
+1. A warning about tokens and money (**Agree** / **Cancel**).
+2. How many models help the lead: 2 to 8 (the lead is not counted).
+3. Each model, one list per seat, filterable by typing like `/models`.
+4. The previous theme colour blends smoothly into the Ultra palette, and every message from then on is a task for the whole team.
+
+The lead plans, delegates with `team_delegate` / `team_delegate_parallel`, reviews what comes back, resolves contradictions and assembles the final answer — it is not allowed to do the work itself or quietly carry on alone if a member fails. A member works as an isolated Relay agent with the normal tools, skills and MCP connections, but no conversation history and no further delegation; a member that fails on a real error (not a transient hiccup, which is retried automatically) stops the whole request rather than being silently dropped.
+
+The terminal shows a live, colour-coded activity feed (`PLAN`, `WORKING`, `TASK`, `CALL`, `RETRY`, `RESULT`, `REVIEW`, `FAILED`) instead of raw model chatter. Relay writes `PLAN.md` in the session workspace at the start of a task and the lead is instructed to keep it up to date; `/agents` manages the roster while UltraCode is active, and `[ultra]` in `config.toml` controls the team size, delegation, token and budget limits (`max_team`, `max_delegations`, `max_parallel`, `max_tokens`, `budget_usd`, `timeout_minutes`, `max_retries`, `retry_backoff_seconds`). See **[docs/ULTRA_CODING.md](docs/ULTRA_CODING.md)** for the full contract.
+
 ## OpenAI-compatible gateway
 
 ```sh
@@ -250,7 +313,7 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 
 Everything in lists is clickable: models, sessions, running servers, agent approval.
 
-Slash commands: `/help`, `/keys`, `/models`, `/mode` (`/small` `/medium` `/hard` `/max`), `/agent`, `/preset`, `/compare`, `/new`, `/sessions`, `/load`, `/ollama`, `/llamacpp`, `/stop`, `/clear`, `/quit`.
+Slash commands: `/help`, `/keys`, `/models`, `/mode` (`/small` `/medium` `/hard` `/max`), `/agent`, `/preset`, `/compare`, `/new`, `/sessions`, `/load`, `/ollama`, `/llamacpp`, `/stop`, `/clear`, `/settings`, `/connections`, `/tools`, `/connectors`, `/mcp`, `/skills`, `/team`, `/agents`, `/thoughts`, `/progress`, `/quit`.
 
 | CLI                           | What it does                                          |
 |-------------------------------|-------------------------------------------------------|
@@ -258,7 +321,9 @@ Slash commands: `/help`, `/keys`, `/models`, `/mode` (`/small` `/medium` `/hard`
 | `relay keys`                  | page for adding and storing API keys                  |
 | `relay status`                | providers, keys, processes, usage                     |
 | `relay stop`                  | stop the background backend                           |
-| `relay daemon`                | the backend in this terminal (for debugging)          |
+| `relay daemon`                | the backend in this terminal (for debugging)           |
+| `relay mcp ...`                | manage MCP servers (`add`, `list`, `info`, `validate`, `test`, `remove`, `trust`, `connect`/`disconnect`/`reconnect`, `sdk`) |
+| `relay skill ...`              | manage skills (`add`, `list`, `info`, `validate`, `enable`/`disable`, `remove`) |
 | `relay install` / `uninstall` | add to PATH or remove                                 |
 | `relay config [--example]`    | config path, or an example config                     |
 
@@ -294,6 +359,9 @@ internal/agent     the agent loop
 internal/tools     agent tools (files, shell, web, MCP)
 internal/mcp       MCP: manager for mcp.json, stdio and Streamable HTTP clients, approvals
 internal/skills    Agent Skills: SKILL.md parser, manager, installer
+internal/builder   the agent's own tools for building MCP servers and skills
+internal/ultra     UltraCode team runtime: team, limits, leader tools
+internal/oauth     OAuth broker: PKCE, encrypted vault, provider profiles
 internal/watch     change detection for mcp.json and skills/
 internal/runner    launcher for local processes
 internal/session   conversation history
@@ -314,6 +382,8 @@ assets/sheets      source sprite sheets
 - The agent is limited to the working folder; writing, shell and MCP always ask for confirmation.
 - The shell is not sandboxed.
 
+See [SECURITY.md](SECURITY.md) for the full list of controls and their limits, including the OAuth/Connections threat model.
+
 ## The mascot
 
 Five emotions from a sprite sheet, four colour themes. Sprites are built from `assets/sheets/*.png` by `tools/sprites/build.py` (`make sprites`): crisp 44x36 pixels, two pixels per terminal cell (the `▀` character). The rainbow theme is computed from the green sheet at runtime.
@@ -328,9 +398,9 @@ Five emotions from a sprite sheet, four colour themes. Sprites are built from `a
 
 ## Status
 
-Relay 0.3.0 implements the LFI Core foundation: encrypted local OAuth records, Linux Secret Service integration, explicit OAuth consent, PKCE lifecycle, resource-bound MCP credentials, provider profiles, Connections management, and a shared Builder/MCP Broker. Some platform and provider acceptance gates remain open; see [docs/LFI_CORE.md](docs/LFI_CORE.md) and [ADR-0001](docs/ADR-0001-LFI-CORE.md) for the exact protocol target and decisions.
+Relay is **0.4.7**, with the first tagged release in preparation. There is no stable version yet and the project is still in active development, so expect rough edges and occasional breaking changes — but the current build runs its full feature set (providers, agent, MCP/skills, OAuth, UltraCode) without known regressions. Project notes and architecture decisions are in [PROJECT.md](PROJECT.md). Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md). Release history is in [CHANGELOG.md](CHANGELOG.md).
 
-Relay is **pre-release software** (version 0.4.1). There is no stable version yet and stable releases are still a long way off, so expect rough edges and breaking changes. Project notes and architecture decisions are in [PROJECT.md](PROJECT.md). Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md).
+Relay 0.3.0 added the LFI Core foundation: encrypted local OAuth records, Linux Secret Service integration, explicit OAuth consent, PKCE lifecycle, resource-bound MCP credentials, provider profiles, Connections management, and a shared Builder/MCP Broker. Some platform and provider acceptance gates remain open; see [docs/LFI_CORE.md](docs/LFI_CORE.md) and [ADR-0001](docs/ADR-0001-LFI-CORE.md) for the exact protocol target and decisions. Relay 0.4.x added UltraCode: a user-picked team of models led by the model you chose, with a live activity feed, a persistent plan file and shared budget/token limits; see [docs/ULTRA_CODING.md](docs/ULTRA_CODING.md).
 
 Found a bug or have an idea? Please open an [issue](https://github.com/badlinuxuser/relay/issues).
 
@@ -340,15 +410,8 @@ See [LICENSE](LICENSE).
 
 ### OAuth and remote MCP transport notes
 
-Relay 0.3.0 uses Authorization Code with PKCE (`S256`), one-time state, validated loopback callbacks, protected-resource / authorization-server discovery, resource-bound credentials, refresh-token rotation handling and a shared Broker for connected and Builder-generated MCP servers. Relay uses saved local client credentials first, then configured CIMD (when supported), then RFC 7591 Dynamic Client Registration. When neither automatic mechanism is available, the user can enter a Client ID and optional secret in `/connections`; Relay stores them in its encrypted local vault rather than requiring edits to `mcp.json`.
+Relay uses Authorization Code with PKCE (`S256`), one-time state, validated loopback callbacks, protected-resource / authorization-server discovery, resource-bound credentials, refresh-token rotation handling and a shared Broker for connected and Builder-generated MCP servers. Relay uses saved local client credentials first, then configured CIMD (when supported), then RFC 7591 Dynamic Client Registration. When neither automatic mechanism is available, the user can enter a Client ID and optional secret in `/connections`; Relay stores them in its encrypted local vault rather than requiring edits to `mcp.json`.
 
 Built-in endpoint profiles are available for GitHub, Google and Microsoft. Slack and Notion are not advertised as built-in profiles in this release because their provider-specific OAuth contracts have not passed Relay's interoperability tests. For Builder-generated connectors, use `http(..., oauth=True)` from the Relay SDK; generated code must not implement its own OAuth flow or embed tokens.
 
 OAuth records use AES-256-GCM with Linux Secret Service integration where available and a private local-key fallback. The Builder process receives only the current access-token handoff file. Connections are managed at `/connections` or `/ui/connections`. Remote MCP uses Streamable HTTP (POST with JSON or SSE responses), including session IDs, protocol-version headers, bearer authorization and session DELETE. Legacy HTTP+SSE and client-initiated GET SSE are not supported. See [docs/OAUTH.md](docs/OAUTH.md) for the exact storage threat model and provider limitations.
-
-
-## Ultra-Coding and the buttons under answers (0.4.1)
-
-- **Ultra-Coding** (`/mode ultracode`, the ULTRA-CODE button, `/team`): the model you chose coordinates a team of 2 to 8 models that you choose yourself. The leader plans, delegates, reviews and assembles; intermediate text stays hidden; any member failure stops the whole request without leader fallback. Activation uses only a smooth theme cross-fade. See `docs/ULTRA_CODING.md`.
-- **Buttons under an answer** (ordinary chat): *Writing the tools or skills* and a rainbow *ULTRA-CODE*; both switch the agent on. Off in `/settings`.
-- **Files you can edit**: the base skills and the prompts of Ultra-Coding are written to your Relay folder on first start (`skills/`, `prompts/`). Relay has no tools written as files.
