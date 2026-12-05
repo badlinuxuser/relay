@@ -45,19 +45,26 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: 0
+        shell: bash
         run: |
           VERSION=${GITHUB_REF_NAME#v}
           # If tag is just v0.4, use the proto version (0.4.8)
           if [ "$VERSION" = "0.4" ]; then
             VERSION="0.4.8"
           fi
-          go build -ldflags="-s -w -X relay/internal/proto.Version=${VERSION}" -o relay${{ matrix.goos == 'windows' && '.exe' || '' }} ./cmd/relay
+          EXT=""
+          if [ "${{ matrix.goos }}" = "windows" ]; then
+            EXT=".exe"
+          fi
+          go build -ldflags="-s -w -X relay/internal/proto.Version=${VERSION}" -o "relay${EXT}" ./cmd/relay
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: relay-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: relay${{ matrix.goos == 'windows' && '.exe' || '' }}
+          path: |
+            relay
+            relay.exe
 
   release:
     name: Create Release
