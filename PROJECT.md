@@ -10,7 +10,7 @@ interface, coding agents, an OpenAI-compatible gateway, a mascot with emotions. 
 the product is for ordinary users, so the interface (TUI, CLI, the web pages), the example config and all
 documentation are in English.
 
-Tagline (README, as of 0.4.7): "Your local-first AI workstation — every agent, every provider." (earlier tagline, superseded: "Faster. Closer. Together.")
+Tagline (README, as of 0.4.8): "Your local-first AI workstation — every agent, every provider." (earlier tagline, superseded: "Faster. Closer. Together.")
 
 ## Decisions taken (and why)
 
@@ -120,9 +120,9 @@ mapped in `internal/tui/model.go` (`handleEvent`):
 
 ## Status
 
-**Current: 0.4.7**, first tagged release in preparation (uploaded by the author as `relay-v0_4_7-ultracode-team-coverage.zip`, no known blocking regressions reported). On top of everything below, 0.3.x added the LFI Core OAuth/Connections foundation (see the 0.3.0/0.3.1 sections further down and `docs/LFI_CORE.md`/`ADR-0001-LFI-CORE.md`) and 0.4.x added UltraCode, a user-picked team of models led by the model the user chose (see the 0.4.0–0.4.7 sections below and `docs/ULTRA_CODING.md`). `CHANGELOG.md` is the authoritative per-version list; this section is a narrative summary and can lag it. README.md was refreshed for 0.4.7 (badges, provider/language list, an UltraCode explainer) — re-check it stays accurate whenever a provider, command or mode changes.
+**Current: 0.4.8**, first tagged release in preparation. On top of everything below, 0.3.x added the LFI Core OAuth/Connections foundation (see the 0.3.0/0.3.1 sections further down and `docs/LFI_CORE.md`/`ADR-0001-LFI-CORE.md`) and 0.4.x added UltraCode, a user-picked team of models led by the model the user chose (see the 0.4.0–0.4.8 sections below and `docs/ULTRA_CODING.md`). `CHANGELOG.md` is the authoritative per-version list; this section is a narrative summary and can lag it. README.md was refreshed for 0.4.8 (badges, provider/language list, an UltraCode explainer) — re-check it stays accurate whenever a provider, command or mode changes.
 
-Known still-open items as of 0.4.7: native macOS Keychain / Windows Credential Manager adapters, vault master-key rotation UX, Slack/Notion OAuth profiles, a settings-UI page for adding MCP servers by hand, Node/Go builder SDKs (Python only), and a full compiled/`go test ./...` pass by the author in a real Go 1.24.2 environment (the sandbox this project is drafted in has repeatedly lacked network access to the module proxy; see the verification notes throughout this file and CHANGELOG.md).
+Known still-open items as of 0.4.8: native macOS Keychain / Windows Credential Manager adapters, vault master-key rotation UX, Slack/Notion OAuth profiles, a settings-UI page for adding MCP servers by hand, Node/Go builder SDKs (Python only), and a full compiled/`go test ./...` pass by the author in a real Go 1.24.2 environment (the sandbox this project is drafted in has repeatedly lacked network access to the module proxy; see the verification notes throughout this file and CHANGELOG.md).
 
 ### 0.2.1 session notes (historical — superseded by everything above and by CHANGELOG.md)
 
