@@ -38,7 +38,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version: '1.24.2'
 
       - name: Build
         env:
@@ -47,6 +47,10 @@ jobs:
           CGO_ENABLED: 0
         run: |
           VERSION=${GITHUB_REF_NAME#v}
+          # If tag is just v0.4, use the proto version (0.4.8)
+          if [ "$VERSION" = "0.4" ]; then
+            VERSION="0.4.8"
+          fi
           go build -ldflags="-s -w -X relay/internal/proto.Version=${VERSION}" -o relay${{ matrix.goos == 'windows' && '.exe' || '' }} ./cmd/relay
 
       - name: Upload artifact
@@ -89,5 +93,7 @@ jobs:
             dist/relay-*
             dist/checksums.txt
           generate_release_notes: true
+          tag_name: v0.4.8
+          name: Relay 0.4.8
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
