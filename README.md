@@ -85,9 +85,41 @@ A whole coding team in your terminal: the model you choose becomes the <b>lead</
 
 ## Installation
 
-There are no packaged releases yet, so Relay is installed by building it from source. It takes about a minute and works the same on Linux and Windows.
+Relay **0.4** ships prebuilt binaries for Linux (`amd64`/`arm64`) and Windows (`amd64`). Each archive contains the binary, an install script, this README, the changelog and the `docs/` folder. Full instructions are in [docs/INSTALL.md](docs/INSTALL.md).
 
-### Requirements
+### Install on Linux
+
+One command — downloads the right architecture, verifies the checksum and installs to `~/.local/bin`:
+
+```sh
+curl -fsSL https://github.com/badlinuxuser/relay/releases/download/v0.4/relay-install.sh | bash
+```
+
+Or download `relay-0.4.8-linux-amd64.tar.gz` (or `relay-0.4.8-linux-arm64.tar.gz`) from the [release page](https://github.com/badlinuxuser/relay/releases/tag/v0.4), extract it and run:
+
+```sh
+./install.sh
+```
+
+Options: `./install.sh --dir /usr/local/bin`, `--version v0.4`, `--no-path`, `--help`.
+
+### Install on Windows
+
+Open PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/badlinuxuser/relay/releases/download/v0.4/relay-install.ps1 | iex"
+```
+
+This installs `relay.exe` to `%LOCALAPPDATA%\Programs\relay` and adds it to your user `PATH`. Or download `relay-0.4.8-windows-amd64.zip`, extract it and run `install.bat` (or `.\install.ps1`).
+
+Open a new terminal afterwards and run `relay version`.
+
+### Build from source
+
+You need Go 1.24.2+ and, optionally, `make`. This works the same on Linux and Windows.
+
+#### Requirements
 
 | Tool | Needed for | Linux | Windows (PowerShell) |
 |------|------------|-------|----------------------|
@@ -161,7 +193,11 @@ The binary lands in `$(go env GOPATH)/bin` (`~/go/bin` on Linux, `%USERPROFILE%\
 
 ### Updating and removing
 
-To update, run `git pull` in the cloned folder and repeat the install command. To remove Relay from your `PATH`, run `relay uninstall`.
+**Prebuilt release:** run the same install command again (Linux one-liner, `install.sh`, or `install.bat`/`install.ps1` on Windows). The binary is replaced and your configuration, keys and sessions are kept.
+
+**Source build:** run `git pull` in the cloned folder and repeat the install command.
+
+To remove Relay from your `PATH`, run `relay uninstall`. Your configuration and keys are kept; `relay config` prints the data directory.
 
 ## Quick start
 
@@ -398,7 +434,7 @@ Five emotions from a sprite sheet, four colour themes. Sprites are built from `a
 
 ## Status
 
-Relay is **0.4.8**, with the first tagged release in preparation. There is no stable version yet and the project is still in active development, so expect rough edges and occasional breaking changes — but the current build runs its full feature set (providers, agent, MCP/skills, OAuth, UltraCode) without known regressions. Project notes and architecture decisions are in [PROJECT.md](PROJECT.md). Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md). Release history is in [CHANGELOG.md](CHANGELOG.md).
+Relay is **0.4.8**, the first packaged release (tag [`v0.4`](https://github.com/badlinuxuser/relay/releases/tag/v0.4)). There is no stable version yet and the project is still in active development, so expect rough edges and occasional breaking changes — but the current build runs its full feature set (providers, agent, MCP/skills, OAuth, UltraCode) without known regressions. Project notes and architecture decisions are in [PROJECT.md](PROJECT.md). Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md). Release history is in [CHANGELOG.md](CHANGELOG.md).
 
 Relay 0.3.0 added the LFI Core foundation: encrypted local OAuth records, Linux Secret Service integration, explicit OAuth consent, PKCE lifecycle, resource-bound MCP credentials, provider profiles, Connections management, and a shared Builder/MCP Broker. Some platform and provider acceptance gates remain open; see [docs/LFI_CORE.md](docs/LFI_CORE.md) and [ADR-0001](docs/ADR-0001-LFI-CORE.md) for the exact protocol target and decisions. Relay 0.4.x added UltraCode: a user-picked team of models led by the model you chose, with a live activity feed, a persistent plan file and shared budget/token limits; see [docs/ULTRA_CODING.md](docs/ULTRA_CODING.md).
 

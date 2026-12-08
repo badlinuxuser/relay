@@ -13,3 +13,7 @@ master.keyring
 daemon.json
 mcp.json
 settings.json
+
+# Built binaries at the repository root
+/relay
+/relay.exe

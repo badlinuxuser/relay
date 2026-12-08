@@ -3,6 +3,7 @@
 ## 0.4.8 — Settings cleanup
 
 - Removed the duplicate "Mascot" toggle from the settings page. The "Mascot block" toggle (grouped with Overview block, Processes block, Extensions block) now solely controls the mascot visibility in the side panel. Both the top-level `mascot` setting and `sidebar_sections.mascot` are kept in sync.
+- Packaged release: prebuilt Linux (`amd64`/`arm64`) and Windows (`amd64`) archives, Linux and Windows install scripts, SHA-256 checksums and installation documentation in `docs/INSTALL.md`.
 
 ## 0.4.7 — UltraCode UI attribution and live usage
 

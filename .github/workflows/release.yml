@@ -4,15 +4,50 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release (for example v0.4)'
+        required: true
 
 permissions:
   contents: write
 
 jobs:
+  meta:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      name: ${{ steps.resolve.outputs.name }}
+    steps:
+      - name: Resolve tag and version
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          # The v0.4 tag is the packaged Relay 0.4 release; its code is 0.4.8.
+          if [ "$TAG" = "v0.4" ]; then
+            VERSION="0.4.8"
+          fi
+          if [ "$TAG" = "v0.4" ]; then
+            NAME="Relay 0.4 (0.4.8)"
+          else
+            NAME="Relay $VERSION"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
   build:
-    name: Build for ${{ matrix.goos }}/${{ matrix.goarch }}
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: meta
     runs-on: ${{ matrix.runs-on }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - goos: linux
@@ -24,70 +59,158 @@ jobs:
           - goos: windows
             goarch: amd64
             runs-on: windows-latest
-          - goos: darwin
-            goarch: amd64
-            runs-on: macos-latest
-          - goos: darwin
-            goarch: arm64
-            runs-on: macos-latest
-
+          # Relay 0.4 targets Linux and Windows only.
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24'
+          go-version: '1.24.2'
+          cache: true
 
       - name: Build
+        shell: bash
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-          CGO_ENABLED: 0
+          CGO_ENABLED: '0'
         run: |
-          VERSION=${GITHUB_REF_NAME#v}
-          go build -ldflags="-s -w -X relay/internal/proto.Version=${VERSION}" -o relay${{ matrix.goos == 'windows' && '.exe' || '' }} ./cmd/relay
+          set -euo pipefail
+          OUT="relay"
+          if [ "$GOOS" = "windows" ]; then OUT="relay.exe"; fi
+          go build -trimpath -buildvcs=false \
+            -ldflags="-s -w -X relay/internal/proto.Version=${{ needs.meta.outputs.version }}" \
+            -o "$OUT" ./cmd/relay
 
-      - name: Upload artifact
+      - name: Smoke test (Linux amd64)
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        shell: bash
+        run: ./relay version
+
+      - name: Smoke test (Windows)
+        if: matrix.goos == 'windows'
+        shell: bash
+        run: ./relay.exe version
+
+      - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
           name: relay-${{ matrix.goos }}-${{ matrix.goarch }}
           path: relay${{ matrix.goos == 'windows' && '.exe' || '' }}
+          if-no-files-found: error
 
   release:
-    name: Create Release
-    needs: build
+    name: Package and publish
+    needs: [meta, build]
     runs-on: ubuntu-latest
     steps:
-      - name: Download artifacts
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Download binaries
         uses: actions/download-artifact@v4
         with:
-          path: dist
+          path: dist/binaries
 
-      - name: Prepare release assets
+      - name: Package release assets
+        shell: bash
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          TAG: ${{ needs.meta.outputs.tag }}
         run: |
-          cd dist
-          for dir in relay-*; do
-            if [ -d "$dir" ]; then
-              name=$(basename "$dir")
-              mv "$dir"/* .
-              rmdir "$dir"
-              if [ -f relay ]; then
-                mv relay "relay-${name#relay-}"
-              elif [ -f relay.exe ]; then
-                mv relay.exe "relay-${name#relay-}.exe"
-              fi
-            fi
-          done
-          sha256sum * > checksums.txt
+          set -euo pipefail
+          ROOT="$PWD"
+          STAGE="$ROOT/dist/stage"
+          mkdir -p "$STAGE"
 
-      - name: Create Release
+          package_common() {
+            local dir="$1"
+            cp "$ROOT/README.md" "$ROOT/CHANGELOG.md" "$ROOT/LICENSE" "$ROOT/SECURITY.md" "$dir/"
+            cp -r "$ROOT/docs" "$dir/docs"
+          }
+
+          for arch in amd64 arm64; do
+            name="relay-${VERSION}-linux-${arch}"
+            dir="$STAGE/$name"
+            mkdir -p "$dir"
+            cp "dist/binaries/relay-linux-${arch}/relay" "$dir/relay"
+            cp "$ROOT/install.sh" "$dir/install.sh"
+            package_common "$dir"
+            (cd "$STAGE" && tar -czf "${name}.tar.gz" "$name")
+          done
+
+          name="relay-${VERSION}-windows-amd64"
+          dir="$STAGE/$name"
+          mkdir -p "$dir"
+          cp "dist/binaries/relay-windows-amd64/relay.exe" "$dir/relay.exe"
+          cp "$ROOT/install.ps1" "$ROOT/install.bat" "$dir/"
+          package_common "$dir"
+          (cd "$STAGE" && zip -r "${name}.zip" "$name")
+
+          cp "$ROOT/install.sh" "$STAGE/relay-install.sh"
+          cp "$ROOT/install.ps1" "$STAGE/relay-install.ps1"
+          chmod +x "$STAGE/relay-install.sh"
+
+          (cd "$STAGE" && sha256sum *.tar.gz *.zip relay-install.sh relay-install.ps1 > checksums.txt)
+
+          echo "Packaged assets:"
+          ls -lh "$STAGE"
+
+      - name: Prepare release notes
+        shell: bash
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          NOTES=".github/release-notes/${TAG}.md"
+          if [ -f "$NOTES" ]; then
+            cp "$NOTES" release-body.md
+          else
+            cat > release-body.md <<EOF
+          # Relay ${VERSION}
+
+          Prebuilt Relay ${VERSION} for Linux (amd64/arm64) and Windows (amd64).
+
+          ## Linux
+
+          \`\`\`sh
+          curl -fsSL https://github.com/badlinuxuser/relay/releases/download/${TAG}/relay-install.sh | bash
+          \`\`\`
+
+          ## Windows
+
+          \`\`\`powershell
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/badlinuxuser/relay/releases/download/${TAG}/relay-install.ps1 | iex"
+          \`\`\`
+
+          See \`docs/INSTALL.md\` in the archives for full instructions.
+          EOF
+          fi
+
+      - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: ${{ needs.meta.outputs.name }}
+          body_path: release-body.md
           files: |
-            dist/relay-*
-            dist/checksums.txt
-          generate_release_notes: true
+            dist/stage/*.tar.gz
+            dist/stage/*.zip
+            dist/stage/relay-install.sh
+            dist/stage/relay-install.ps1
+            dist/stage/checksums.txt
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
