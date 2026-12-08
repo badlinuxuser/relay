@@ -97,55 +97,66 @@ jobs:
       - name: Install zip
         run: sudo apt-get update && sudo apt-get install -y zip
 
-      - name: Prepare release package with scripts and docs
+      - name: Prepare release packages (Windows + Linux)
         run: |
           cd dist
           
-          # Create release package directory
-          RELEASE_NAME="relay-${GITHUB_REF_NAME#v}"
-          mkdir -p "$RELEASE_NAME"
+          VERSION="${GITHUB_REF_NAME#v}"
           
-          # Move binaries
-          for file in relay-*; do
-            if [ -f "$file" ]; then
-              mv "$file" "$RELEASE_NAME/"
-            fi
-          done
+          # --- Windows package ---
+          WIN_DIR="relay-${VERSION}-windows"
+          mkdir -p "$WIN_DIR"
+          # Windows binary
+          mv relay-windows-amd64.exe "$WIN_DIR/relay.exe" 2>/dev/null || true
+          # Scripts for Windows
+          cp ../../build.ps1 ../../install.sh "$WIN_DIR/" 2>/dev/null || true
+          # Docs
+          cp -r ../../docs "$WIN_DIR/" 2>/dev/null || true
+          cp ../../README.md ../../CHANGELOG.md ../../LICENSE ../../SECURITY.md "$WIN_DIR/" 2>/dev/null || true
+          # Create Windows zip
+          zip -r "${WIN_DIR}.zip" "$WIN_DIR"
           
-          # Copy build scripts
-          cp ../../build.sh ../../build.ps1 ../../build-all.sh ../../install.sh "$RELEASE_NAME/" 2>/dev/null || true
+          # --- Linux package ---
+          LIN_DIR="relay-${VERSION}-linux"
+          mkdir -p "$LIN_DIR"
+          # Linux binaries (both archs)
+          mv relay-linux-amd64 "$LIN_DIR/relay-amd64" 2>/dev/null || true
+          mv relay-linux-arm64 "$LIN_DIR/relay-arm64" 2>/dev/null || true
+          # Create symlink/script for easy install
+          cat > "$LIN_DIR/install.sh" << 'EOF'
+#!/usr/bin/env bash
+# Auto-detect architecture and install correct binary
+ARCH=$(uname -m)
+case "$ARCH" in
+    x86_64) BINARY="relay-amd64" ;;
+    aarch64|arm64) BINARY="relay-arm64" ;;
+    *) echo "Unsupported arch: $ARCH"; exit 1 ;;
+esac
+INSTALL_DIR="${1:-$HOME/.local/bin}"
+mkdir -p "$INSTALL_DIR"
+cp "$BINARY" "$INSTALL_DIR/relay"
+chmod +x "$INSTALL_DIR/relay"
+echo "Installed to $INSTALL_DIR/relay"
+echo "Add $INSTALL_DIR to PATH if not already there"
+EOF
+          chmod +x "$LIN_DIR/install.sh"
+          # Scripts for Linux
+          cp ../../build.sh ../../build-all.sh "$LIN_DIR/" 2>/dev/null || true
+          # Docs
+          cp -r ../../docs "$LIN_DIR/" 2>/dev/null || true
+          cp ../../README.md ../../CHANGELOG.md ../../LICENSE ../../SECURITY.md "$LIN_DIR/" 2>/dev/null || true
+          # Create Linux tar.gz
+          tar -czf "${LIN_DIR}.tar.gz" "$LIN_DIR"
           
-          # Copy documentation
-          cp -r ../../docs "$RELEASE_NAME/" 2>/dev/null || true
-          cp ../../README.md ../../CHANGELOG.md ../../LICENSE ../../SECURITY.md "$RELEASE_NAME/" 2>/dev/null || true
-          
-          # Create archives
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            zip -r "${RELEASE_NAME}.zip" "$RELEASE_NAME"
-          else
-            tar -czf "${RELEASE_NAME}.tar.gz" "$RELEASE_NAME"
-          fi
-          
-          # Also create individual binary archives for backward compatibility
-          for file in "$RELEASE_NAME"/relay-*; do
-            if [ -f "$file" ]; then
-              basename_file=$(basename "$file")
-              if [[ "$basename_file" == *.exe ]]; then
-                zip "${basename_file}.zip" "$file"
-              else
-                tar -czf "${basename_file}.tar.gz" "$file"
-              fi
-            fi
-          done
-          
-          sha256sum *.tar.gz *.zip > checksums.txt 2>/dev/null || sha256sum * > checksums.txt
+          # Checksums
+          sha256sum *.tar.gz *.zip > checksums.txt
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/*.tar.gz
-            dist/*.zip
+            dist/relay-*-windows.zip
+            dist/relay-*-linux.tar.gz
             dist/checksums.txt
           generate_release_notes: true
           tag_name: ${{ github.ref_name }}
