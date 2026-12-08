@@ -24,12 +24,14 @@ jobs:
           - goos: windows
             goarch: amd64
             runs-on: windows-latest
-          - goos: darwin
-            goarch: amd64
-            runs-on: macos-latest
-          - goos: darwin
-            goarch: arm64
-            runs-on: macos-latest
+          # macOS builds removed - Relay targets Linux and Windows only
+          # Add back when macOS support is needed:
+          #   - goos: darwin
+          #     goarch: amd64
+          #     runs-on: macos-latest
+          #   - goos: darwin
+          #     goarch: arm64
+          #     runs-on: macos-latest
 
     steps:
       - name: Checkout
