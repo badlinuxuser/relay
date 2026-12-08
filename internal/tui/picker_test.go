@@ -220,7 +220,7 @@ func TestViewDrawsPickerOverFeed(t *testing.T) {
 	m := testModel()
 	m.input.SetValue("/models")
 	out := m.View()
-	for _, want := range []string{"models 1/5", "↑↓ select", "tab fill", "enter use", "esc close", "❯ auto", "the mode's own model chain",
+	for _, want := range []string{"models 1/5", "↑↓ select", "tab fill", "enter use", "esc close", "❯ auto", "Relay's default model, then the fallback list",
 		"ollama/dolphin-phi:latest", "ollama · dolphin-phi:latest", "ollama cloud · gpt-oss:120b", "gemini · gemini-2.5-flash"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view lacks %q", want)

@@ -1,0 +1,545 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"relay/internal/client"
+)
+
+// startHelp is the one text of `relay start --help` and `relay help start`.
+const startHelp = `relay start: run a program with Relay as its source of models
+
+Usage:
+  relay start <command> [arguments...]       any program: Aider, Claude Code, your own script, ...
+  relay start opencode [-- arguments...]
+  relay start openclaw [--configure] [-- arguments...]
+
+Relay is a bridge between the program and your models. It starts the backend if it is not running,
+then starts the program so that it talks to the Relay gateway: http://127.0.0.1:<port>/v1 (OpenAI
+API) and http://127.0.0.1:<port> (Anthropic API, /v1/messages). The program sees every model Relay
+can reach, local ones and those with a key, as ordinary models, and picks one with its own model
+picker. A request goes to the model it names and to no other: Relay does not choose a model, does not
+fall back to another one, and does not add tools. Tools, agents, skills, plugins and permissions are
+the program's own. The modes (small, medium, hard, maximum: how deeply the model thinks), the
+fallback list, Relay's tools and skills and Ultra-Coding belong to Relay's own interface: run "relay".
+A program that has a reasoning setting (reasoning_effort) sets the depth itself, and Relay passes it on.
+
+For a program Relay does not know by name, the command runs as it is, with the address and the key of
+the gateway in the environment: OPENAI_BASE_URL and OPENAI_API_BASE (http://127.0.0.1:<port>/v1),
+OPENAI_API_KEY, ANTHROPIC_BASE_URL (http://127.0.0.1:<port>) and ANTHROPIC_API_KEY, and RELAY_GATEWAY_URL
+and RELAY_GATEWAY_TOKEN. Most CLI tools and SDKs read these. For other kinds of clients (editors,
+web and desktop apps) use "relay gateway": it prints the address, the key and the setup for each.
+
+Programs with a preset:
+  opencode   OpenCode. Relay passes a provider "relay" with every model in the OPENCODE_CONFIG_CONTENT
+             variable of the OpenCode process only. Your OpenCode config files are never changed.
+             Choose the model in OpenCode (/models).
+  openclaw   OpenClaw (default screen: "openclaw tui"). The provider "relay" has to be in
+             OpenClaw's config file (OPENCLAW_CONFIG_PATH, else ~/.openclaw/openclaw.json).
+             Run once with --configure: Relay adds the provider, keeps every other setting and
+             saves a copy of the old file next to it. The file must be plain JSON; if it has
+             comments (JSON5), Relay does not touch it and prints what to add by hand.
+  aider      Aider: "--model openai/<model>" is added unless you pass --model.
+  claude     Claude Code (experimental, not tested against a real install): it talks to the Anthropic
+             Messages API of the gateway. Relay names the model it should use (the default one of
+             Relay); choose another with: relay start claude --model <id>.
+
+Requirements:
+  - the program is installed and its command (opencode, openclaw, aider, claude) is in PATH;
+  - Relay has at least one model it can use: a key (relay keys) or a local server (relay status);
+  - OpenClaw: after --configure its config holds the Relay access token, so keep that file private.
+
+Models: the ids that "relay models" and GET /v1/models list, for example ollama/granite4.1:3b or
+gemini/gemini-2.5-flash, or the short name of a [[models]] entry of config.toml. The first one is
+the default model of Relay (default_model in config.toml). Without a model, programs that need one
+use it. relay-auto, relay-small and other relay-* names of earlier versions do not exist any more.
+
+Examples:
+  relay start opencode
+  relay start opencode -- --model relay/ollama/granite4.1:3b
+  relay start openclaw --configure
+  relay start aider
+  relay start claude --model gemini/gemini-2.5-flash
+  relay start python my_script.py
+
+Gateway and access:
+  The gateway listens on the address from config.toml (listen, loopback by default) and every
+  request needs the token from daemon.json as a Bearer token. relay start passes it to the
+  program by itself. Other programs: base_url = http://127.0.0.1:<port>/v1, api key = that token.
+  The gateway does not run tools: the program gets the tool calls of the model and runs them.
+
+Common problems:
+  "is not installed or not in PATH"   install the program or add it to PATH.
+  "backend is not running"            run "relay" or "relay daemon" once; check "relay status".
+  "has no model to offer"             add a key (relay keys) or start a local server (relay status).
+  401 unauthorized                    the program has an old token: start it with relay start.
+  404 model_not_found                 the model id is wrong: use one that GET /v1/models lists.
+  no key / 503 from the gateway       add a key: relay keys.
+  429                                 a provider limit: try later or choose another model.
+  OpenClaw "configuration is not plain JSON"   add the provider by hand (the snippet is printed).
+`
+
+const gatewayProvider = "relay"
+
+// strictLaunchers have options of their own (--configure, --help); the arguments of every other
+// program are passed on untouched.
+var strictLaunchers = map[string]bool{"opencode": true, "openclaw": true}
+
+type startOptions struct {
+	launcher  string
+	configure bool
+	help      bool
+	args      []string // everything after "--"
+}
+
+// parseStart splits "relay start <launcher> [--configure] [--] args...".
+func parseStart(args []string) (startOptions, error) {
+	var o startOptions
+	if len(args) == 0 {
+		o.help = true
+		return o, nil
+	}
+	if args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
+		o.help = true
+		return o, nil
+	}
+	o.launcher = args[0]
+	rest := args[1:]
+	if !strictLaunchers[o.launcher] { // any other program gets its arguments as they are
+		if len(rest) > 0 && rest[0] == "--" {
+			rest = rest[1:]
+		}
+		o.args = rest
+		return o, nil
+	}
+	for i, a := range rest {
+		switch a {
+		case "--":
+			o.args = rest[i+1:]
+			return o, nil
+		case "--configure":
+			o.configure = true
+		case "--help", "-h":
+			o.help = true
+		default:
+			return o, fmt.Errorf("unknown option %q (arguments for %s go after --)", a, o.launcher)
+		}
+	}
+	return o, nil
+}
+
+func cmdStart(args []string) int {
+	o, err := parseStart(args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "relay start:", err)
+		return 2
+	}
+	if o.help {
+		fmt.Print(startHelp)
+		return 0
+	}
+	if o.configure && o.launcher != "openclaw" {
+		fmt.Fprintln(os.Stderr, "relay start: --configure is for openclaw; opencode needs no changes to its files")
+		return 2
+	}
+	// the launcher is checked first: no point in starting the backend for a program that is not there
+	path, err := exec.LookPath(o.launcher)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "relay start: %s is not installed or not in PATH. Install it, then run: relay start %s\n", o.launcher, o.launcher)
+		return 1
+	}
+	cl, err := client.Connect(true)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "relay start:", err)
+		return 1
+	}
+	gw := cl.Base + "/v1"
+	models, err := gatewayModels(cl.Base, cl.Token)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "relay start:", err)
+		return 1
+	}
+
+	var childArgs, env []string
+	switch o.launcher {
+	case "opencode":
+		cfg, err := opencodeConfig(gw, models)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "relay start:", err)
+			return 1
+		}
+		childArgs = o.args
+		env = append(os.Environ(),
+			"OPENCODE_CONFIG_CONTENT="+cfg,
+			"RELAY_GATEWAY_URL="+gw,
+			"RELAY_GATEWAY_TOKEN="+cl.Token,
+		)
+	case "openclaw":
+		if code := prepareOpenClaw(o.configure, gw, cl.Token, models); code != 0 {
+			return code
+		}
+		childArgs = o.args
+		if len(childArgs) == 0 {
+			childArgs = []string{"tui"}
+		}
+		env = append(os.Environ(), "RELAY_GATEWAY_URL="+gw, "RELAY_GATEWAY_TOKEN="+cl.Token)
+	default:
+		childArgs = presetArgs(o.launcher, o.args, models[0].ID)
+		env = gatewayEnv(os.Environ(), cl.Base, cl.Token, o.launcher, models[0].ID)
+	}
+
+	if cl.Spawned {
+		fmt.Println("Backend started in the background (stop it with: relay stop)")
+	}
+	fmt.Printf("Relay gateway: %s (%d models; choose one in the program)\n", gw, len(models))
+	return runChild(path, childArgs, env)
+}
+
+// withEnv returns env with the given KEY=value pairs set (an old value of a key is dropped).
+func withEnv(env []string, kv ...string) []string {
+	drop := map[string]bool{}
+	for _, p := range kv {
+		drop[strings.ToUpper(strings.SplitN(p, "=", 2)[0])] = true
+	}
+	out := make([]string, 0, len(env)+len(kv))
+	for _, e := range env {
+		if !drop[strings.ToUpper(strings.SplitN(e, "=", 2)[0])] {
+			out = append(out, e)
+		}
+	}
+	return append(out, kv...)
+}
+
+// gatewayEnv is the environment for a program that Relay has no adapter for: the variables
+// that OpenAI and Anthropic clients read. Claude Code gets its own set (a token, not a key, and the
+// model to use for every kind of request: the gateway serves models, not Claude names).
+func gatewayEnv(env []string, base, token, launcher, model string) []string {
+	kv := []string{
+		"OPENAI_BASE_URL=" + base + "/v1",
+		"OPENAI_API_BASE=" + base + "/v1",
+		"OPENAI_API_KEY=" + token,
+		"ANTHROPIC_BASE_URL=" + base,
+		"RELAY_GATEWAY_URL=" + base + "/v1",
+		"RELAY_GATEWAY_TOKEN=" + token,
+	}
+	if filepath.Base(launcher) == "claude" {
+		env = withEnv(env, "ANTHROPIC_API_KEY=") // a real key of the user must not be sent to Relay
+		kv = append(kv, "ANTHROPIC_AUTH_TOKEN="+token, "ANTHROPIC_MODEL="+model,
+			"ANTHROPIC_DEFAULT_OPUS_MODEL="+model, "ANTHROPIC_DEFAULT_SONNET_MODEL="+model,
+			"ANTHROPIC_DEFAULT_HAIKU_MODEL="+model, "ANTHROPIC_SMALL_FAST_MODEL="+model)
+	} else {
+		kv = append(kv, "ANTHROPIC_API_KEY="+token)
+	}
+	return withEnv(env, kv...)
+}
+
+// presetArgs adds what a known program needs on its command line.
+func presetArgs(launcher string, args []string, model string) []string {
+	if filepath.Base(launcher) != "aider" {
+		return args
+	}
+	for _, a := range args {
+		if a == "--model" || strings.HasPrefix(a, "--model=") {
+			return args
+		}
+	}
+	return append([]string{"--model", "openai/" + model}, args...)
+}
+
+// runChild runs the launcher with the terminal of Relay and returns its exit code. Ctrl+C goes
+// to the launcher (it is in the same terminal group); Relay itself waits for it to finish.
+func runChild(path string, args, env []string) int {
+	cmd := exec.Command(path, args...)
+	cmd.Env = env
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	signal.Ignore(os.Interrupt)
+	term := make(chan os.Signal, 1)
+	signal.Notify(term, syscall.SIGTERM)
+	defer signal.Stop(term)
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "relay start: could not start %s: %v\n", filepath.Base(path), err)
+		return 1
+	}
+	go func() {
+		for s := range term {
+			_ = cmd.Process.Signal(s)
+		}
+	}()
+	if err := cmd.Wait(); err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return ee.ExitCode()
+		}
+		fmt.Fprintln(os.Stderr, "relay start:", strings.TrimSpace(err.Error()))
+		return 1
+	}
+	return 0
+}
+
+// gwModelInfo is a model the gateway offers.
+type gwModelInfo struct {
+	ID      string `json:"id"`
+	Context int    `json:"context_length"`
+}
+
+// errNoModels: Relay has nothing a program could use.
+var errNoModels = errors.New("Relay has no model to offer: add a key (relay keys) or start a local model server (relay status)")
+
+// gatewayModels asks the gateway which models a program can use. The first is the default one of Relay.
+func gatewayModels(base, token string) ([]gwModelInfo, error) {
+	req, err := http.NewRequest(http.MethodGet, base+"/v1/models", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("the gateway does not answer: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the gateway answered %s to the list of models", resp.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	models := parseGatewayModels(b)
+	if len(models) == 0 {
+		return nil, errNoModels
+	}
+	return models, nil
+}
+
+// parseGatewayModels reads the answer of /v1/models.
+func parseGatewayModels(body []byte) []gwModelInfo {
+	var v struct {
+		Data []gwModelInfo `json:"data"`
+	}
+	if json.Unmarshal(body, &v) != nil {
+		return nil
+	}
+	var out []gwModelInfo
+	for _, m := range v.Data {
+		if m.ID != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// ---- OpenCode ----------------------------------------------------------------
+
+// opencodeConfig is the inline config for OpenCode: one custom provider for the gateway, with every model
+// Relay offers (OpenCode's own picker chooses among them; the default model of OpenCode is not touched).
+// The key is read from the environment of the process ({env:...}), so the token is not in the config text.
+func opencodeConfig(gatewayURL string, models []gwModelInfo) (string, error) {
+	ms := map[string]any{}
+	for _, m := range models {
+		ms[m.ID] = map[string]any{"name": m.ID, "tool_call": true}
+	}
+	cfg := map[string]any{
+		"$schema": "https://opencode.ai/config.json",
+		"provider": map[string]any{
+			gatewayProvider: map[string]any{
+				"npm":  "@ai-sdk/openai-compatible",
+				"name": "Relay",
+				"options": map[string]any{
+					"baseURL": gatewayURL,
+					"apiKey":  "{env:RELAY_GATEWAY_TOKEN}",
+				},
+				"models": ms,
+			},
+		},
+	}
+	b, err := json.Marshal(cfg)
+	return string(b), err
+}
+
+// ---- OpenClaw ----------------------------------------------------------------
+
+func openclawConfigPath() (string, error) {
+	if p := strings.TrimSpace(os.Getenv("OPENCLAW_CONFIG_PATH")); p != "" {
+		return p, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".openclaw", "openclaw.json"), nil
+}
+
+func openclawProvider(gatewayURL, token string, models []gwModelInfo) map[string]any {
+	ms := make([]any, 0, len(models))
+	for _, m := range models {
+		window := m.Context
+		if window <= 0 {
+			window = 128000
+		}
+		ms = append(ms, map[string]any{
+			"id": m.ID, "name": m.ID,
+			"reasoning": false, "input": []any{"text"},
+			"cost":          map[string]any{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+			"contextWindow": window, "maxTokens": 8192,
+		})
+	}
+	return map[string]any{"baseUrl": gatewayURL, "apiKey": token, "api": "openai-completions", "models": ms}
+}
+
+// errNotPlainJSON: the config cannot be edited by a program without losing comments.
+var errNotPlainJSON = errors.New("the OpenClaw configuration is not plain JSON (comments or trailing commas?)")
+
+// relayInOpenClaw reports whether the config already has the provider with this address and token.
+func relayInOpenClaw(cfg map[string]any, gatewayURL, token string) bool {
+	models, _ := cfg["models"].(map[string]any)
+	providers, _ := models["providers"].(map[string]any)
+	p, _ := providers[gatewayProvider].(map[string]any)
+	return p != nil && p["baseUrl"] == gatewayURL && p["apiKey"] == token
+}
+
+// mergeOpenClaw adds the provider "relay" to the config and returns the new text. Everything else is
+// kept as it was: other providers, the default model, the other sections. The default model
+// of OpenClaw is set only if the config has none.
+func mergeOpenClaw(existing []byte, gatewayURL, token string, models []gwModelInfo) ([]byte, error) {
+	cfg := map[string]any{}
+	if strings.TrimSpace(string(existing)) != "" {
+		if err := json.Unmarshal(existing, &cfg); err != nil || cfg == nil {
+			return nil, errNotPlainJSON
+		}
+	}
+	sub := func(parent map[string]any, key string) (map[string]any, error) {
+		switch v := parent[key].(type) {
+		case nil:
+			m := map[string]any{}
+			parent[key] = m
+			return m, nil
+		case map[string]any:
+			return v, nil
+		}
+		return nil, fmt.Errorf("the OpenClaw configuration has %q, but it is not an object", key)
+	}
+	mdl, err := sub(cfg, "models")
+	if err != nil {
+		return nil, err
+	}
+	provs, err := sub(mdl, "providers")
+	if err != nil {
+		return nil, err
+	}
+	provs[gatewayProvider] = openclawProvider(gatewayURL, token, models)
+	if _, ok := mdl["mode"]; !ok {
+		mdl["mode"] = "merge"
+	}
+	primary := ""
+	if len(models) > 0 {
+		primary = gatewayProvider + "/" + models[0].ID // used only when the user has no default model
+	}
+	agents, err := sub(cfg, "agents")
+	if err != nil {
+		return nil, err
+	}
+	defs, err := sub(agents, "defaults")
+	if err != nil {
+		return nil, err
+	}
+	if primary != "" {
+		switch m := defs["model"].(type) {
+		case nil:
+			defs["model"] = map[string]any{"primary": primary}
+		case map[string]any:
+			if _, ok := m["primary"]; !ok {
+				m["primary"] = primary
+			}
+		}
+	}
+	return json.MarshalIndent(cfg, "", "  ")
+}
+
+func openclawSnippet(gatewayURL, token string, models []gwModelInfo) string {
+	b, _ := json.MarshalIndent(map[string]any{
+		"models": map[string]any{
+			"mode":      "merge",
+			"providers": map[string]any{gatewayProvider: openclawProvider(gatewayURL, token, models)},
+		},
+	}, "", "  ")
+	return string(b)
+}
+
+// prepareOpenClaw makes sure OpenClaw knows the gateway. It returns 0 when OpenClaw can be started.
+func prepareOpenClaw(configure bool, gatewayURL, token string, models []gwModelInfo) int {
+	path, err := openclawConfigPath()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "relay start: cannot find the OpenClaw config:", err)
+		return 1
+	}
+	existing, rerr := os.ReadFile(path)
+	missing := errors.Is(rerr, os.ErrNotExist)
+	if rerr != nil && !missing {
+		fmt.Fprintf(os.Stderr, "relay start: cannot read %s: %v\n", path, rerr)
+		return 1
+	}
+	var cfg map[string]any
+	plain := true
+	if !missing && strings.TrimSpace(string(existing)) != "" {
+		if json.Unmarshal(existing, &cfg) != nil || cfg == nil {
+			plain = false
+		}
+	}
+	if plain && cfg != nil && relayInOpenClaw(cfg, gatewayURL, token) {
+		return 0
+	}
+	manual := func(why string) int {
+		fmt.Fprintf(os.Stderr, "relay start: %s\nAdd this to %s (inside the top-level object, merging with \"models\" if you have it):\n\n%s\n\nThen run: relay start openclaw\n",
+			why, path, openclawSnippet(gatewayURL, token, models))
+		return 1
+	}
+	if !plain {
+		return manual("the OpenClaw configuration is not plain JSON (comments or trailing commas?), so Relay does not edit it.")
+	}
+	if !configure {
+		if missing {
+			fmt.Fprintf(os.Stderr, "relay start: OpenClaw has no configuration at %s. Run \"openclaw onboard\" first, or create one with: relay start openclaw --configure\n", path)
+		} else {
+			fmt.Fprintf(os.Stderr, "relay start: OpenClaw does not know the Relay gateway yet. Run once: relay start openclaw --configure\n(Relay adds the provider %q to %s and keeps a copy of the old file.)\n", gatewayProvider, path)
+		}
+		return 1
+	}
+	out, err := mergeOpenClaw(existing, gatewayURL, token, models)
+	if err != nil {
+		return manual(err.Error() + ".")
+	}
+	if !missing {
+		backup := fmt.Sprintf("%s.relay-backup-%s", path, time.Now().Format("20060102-150405"))
+		if err := os.WriteFile(backup, existing, 0o600); err != nil {
+			fmt.Fprintf(os.Stderr, "relay start: cannot save a copy of %s: %v. Nothing was changed.\n", path, err)
+			return 1
+		}
+		fmt.Println("Copy of the old OpenClaw config:", backup)
+	} else if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		fmt.Fprintf(os.Stderr, "relay start: cannot create %s: %v\n", filepath.Dir(path), err)
+		return 1
+	}
+	tmp := path + ".relay-tmp"
+	if err := os.WriteFile(tmp, append(out, '\n'), 0o600); err != nil {
+		fmt.Fprintf(os.Stderr, "relay start: cannot write %s: %v\n", tmp, err)
+		return 1
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		fmt.Fprintf(os.Stderr, "relay start: cannot replace %s: %v\n", path, err)
+		return 1
+	}
+	fmt.Printf("Added the provider %q to %s\n", gatewayProvider, path)
+	return 0
+}

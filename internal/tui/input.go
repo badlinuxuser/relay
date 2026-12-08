@@ -130,7 +130,7 @@ type cmdHelp struct{ name, usage, desc string }
 var commandTable = []cmdHelp{
 	{"/help", "", "open the help page"},
 	{"/models", "[filter]", "choose a model"},
-	{"/mode", "small|medium|hard|maximum|ultra", "switch the mode (ultra: a team of models, agent only)"},
+	{"/mode", "small|medium|hard|maximum|ultra", "how deeply the model thinks (ultra: a team of models, agent only)"},
 	{"/small", "", "switch to small mode"},
 	{"/medium", "", "switch to medium mode"},
 	{"/hard", "", "switch to hard mode"},
@@ -246,6 +246,48 @@ func (m model) completeCommand(v string) (string, bool) {
 		}
 	}
 	return v, false
+}
+
+// ---- cursor up / down across the wrapped lines of the input ------------------
+
+// moveInputLine moves the cursor one wrapped line up (dir < 0) or down (dir > 0) and keeps its
+// column, or goes to the end of a shorter line. It reports whether the cursor moved: false on
+// the first line for up and on the last line for down.
+func (m *model) moveInputLine(dir int) bool {
+	lines, cur, _ := m.inputLayout()
+	to := cur + dir
+	if to < 0 || to >= len(lines) {
+		return false
+	}
+	pos := min(max(m.input.Position(), 0), len([]rune(m.input.Value())))
+	col := pos - lines[cur].s
+	target := lines[to]
+	last := target.e
+	if to < len(lines)-1 {
+		last-- // the position at the end of a wrapped line is the start of the next one
+	}
+	m.input.SetCursor(min(target.s+col, max(target.s, last)))
+	return true
+}
+
+// inputLineKey lets up and down move the cursor between the lines of a long, wrapped message.
+// When the cursor cannot move any further, the key goes on to the history only if a message
+// from the history is on the line (see historyKey); text that is being typed keeps its arrows.
+func (m *model) inputLineKey(key string) bool {
+	if (key != "up" && key != "down") || m.input.Value() == "" {
+		return false
+	}
+	if m.approval != nil && !m.approvalCompose {
+		return false
+	}
+	dir := 1
+	if key == "up" {
+		dir = -1
+	}
+	if m.moveInputLine(dir) {
+		return true
+	}
+	return m.histPos < 0
 }
 
 // ---- history (up / down, like a shell) ---------------------------------------

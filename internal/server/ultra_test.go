@@ -17,12 +17,12 @@ import (
 func newUltraTestServer(t *testing.T) (*Server, func(method, path, body string) *httptest.ResponseRecorder) {
 	t.Helper()
 	cfg := &config.Config{
-		Listen: "127.0.0.1:0", DefaultMode: "small",
+		Listen: "127.0.0.1:0", DefaultMode: "small", DefaultModel: "m1",
 		Providers: []config.Provider{{Name: "ollama", Kind: "openai", BaseURL: "http://127.0.0.1:1/v1", Discover: "none"}},
 		Models: []config.Model{
 			{ID: "m1", Provider: "ollama", Name: "m1"}, {ID: "m2", Provider: "ollama", Name: "m2"}, {ID: "m3", Provider: "ollama", Name: "m3"}, {ID: "m4", Provider: "ollama", Name: "m4"},
 		},
-		Modes: map[string]config.Mode{"small": {}, "medium": {}, "ultra": {Models: []string{"m1"}}},
+		Modes: map[string]config.Mode{"small": {}, "medium": {}, "ultra": {}},
 	}
 	cfg.Ultra = config.Ultra{}
 	s := New(cfg, t.TempDir(), "tok")

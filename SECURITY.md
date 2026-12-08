@@ -1,4 +1,4 @@
-# Relay security notes (0.4.7)
+# Relay security notes (0.5.0)
 
 Relay is a local-first agent runtime. Tools and MCP servers can perform actions outside the model, so tool execution is treated as a security boundary. This document describes implemented controls and their limits; it is not a certification or a claim that Relay is safe to run untrusted code.
 
@@ -55,3 +55,16 @@ The `tool_call` event is emitted when the model *requests* a tool call, before a
 - Keys and tokens are never sent to members: a member gets only the text the leader wrote.
 - Default files (`skills/`, `prompts/`) are never overwritten after you change them. The prompts are sent to models as written, so a change there changes what the models are told.
 - Relay writes no tools as files. If you make tools of your own in `tools/*.json` (optional), they always ask before they run and show the exact command line; such a file is code that runs with your rights, so do not let others write to your Relay folder.
+
+## The gateway for other programs (0.5.0)
+
+Other programs (OpenCode, Claude Code, Aider, editors, chat apps) reach your models through the gateway: `/v1/chat/completions`, `/v1/messages` and `/v1/models`. What it does and does not protect:
+
+- **The token is the key to your providers.** Anyone who has the token (`<home>/token`, mode 0600, also in `daemon.json`) can use every model Relay can reach, with your provider keys and at your cost. The provider keys themselves never leave Relay: a program gets only the answers of the models. There is no per-program permission and no spending limit on the gateway; the usage page shows what was spent.
+- **The token is passed on.** `relay start` puts it in the environment of the program (`OPENAI_API_KEY`, `RELAY_GATEWAY_TOKEN`, ...), so that program and every process it starts can read it. For OpenCode it travels in the environment only. `relay start openclaw --configure` writes it into OpenClaw's config file (mode 0600; the copy of the old file is 0600 too), so keep that file private. `relay gateway` and `relay gateway --token` print it in the terminal. To change the token, stop the backend (`relay stop`), delete the file `token` in the Relay folder and start again; programs configured with the old token (OpenClaw's config) need `--configure` again.
+- **The gateway runs no tools.** The tool calls of a model go back to the program, and the program's own rules decide whether to run them. Relay's approvals, working-folder limit, MCP trust and skills do not apply to a program's tools; they exist only in Relay's own interface. The gateway also adds no filtering of prompts or answers.
+- **The program names the model.** A request goes to the model it names and to no other: no automatic choice and no fallback to a different model, so a request is never sent to a provider the program did not pick. Several keys of one provider are still rotated on a limit.
+- **Access check.** Every request to `/v1` needs the token (`Authorization: Bearer`, `x-api-key` or `api-key`), compared in constant time. While Relay listens on loopback, the `Host` header is checked too (DNS rebinding protection).
+- **CORS.** Requests that carry an `Origin` header (web apps in a browser) get `Access-Control-Allow-Origin` for that origin and preflight requests are answered, because web chat apps need it. The token is still required for every real request: a web page that does not have the token cannot use the gateway. A web page that you give the token to can.
+- **Other computers and containers.** With `listen` set to a non-loopback address the gateway is reachable from the network over plain HTTP, and the token travels unencrypted; the Host check is off. Use only a trusted network, or a tunnel with its own authentication. Prompts and answers pass through any such tunnel.
+- **Not verified.** The setups for the supported programs (`relay gateway`, `relay start`) were not run against real installations, and the repository tests were written but not run in the environment where this version was prepared (no Go toolchain). Run `go vet ./...` and `go test ./...` before relying on a build.

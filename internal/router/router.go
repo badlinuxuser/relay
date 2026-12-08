@@ -1,5 +1,5 @@
-// Package router выбирает модель по режиму, делает фолбэк при ошибках и лимитах
-// и ведёт учёт расхода.
+// Package router builds the chain of models (the chosen one, then the fallback list), falls back on
+// errors and limits, and keeps the cost record. The mode is not a model choice: see config.EffortFor.
 package router
 
 import (
@@ -91,16 +91,17 @@ func (r *Router) resting(m config.Model) bool {
 	return k != nil && k.NeedsKey() && k.Exhausted()
 }
 
-// Resolve строит цепочку моделей: явно выбранная первой, затем модели режима.
-// Если нужны инструменты, модели без поддержки инструментов пропускаются.
-// Модели провайдеров, для которых не добавлен ключ, пропускаются тоже (если
-// не осталось ничего другого, цепочка строится как есть, чтобы показать ошибку «нет ключа»).
+// Resolve builds the chain of models for Relay's own interface. The mode is only the depth of
+// thinking ("auto" lets Relay pick one from the hint, see autoMode); it does not choose models.
+// The model chosen by the user comes first (when none is chosen, default_model is first), then
+// default_model and the models of "fallback" are the ones to fall back to. If tools are needed, models without tools are skipped. Models of providers with no key
+// are skipped too (when nothing else is left the chain is built as it is, to show the "no key"
+// error), and so are local models that are not installed. The mode that was used is returned.
 func (r *Router) Resolve(mode, model string, needTools bool, h Hint) (chain []string, usedMode string, err error) {
 	if mode == "" || mode == "auto" {
 		mode = r.autoMode(h)
 	}
-	md, ok := r.cfg.Modes[mode]
-	if !ok {
+	if _, ok := r.cfg.Modes[mode]; !ok {
 		return nil, mode, fmt.Errorf("mode %q is not configured", mode)
 	}
 	has := func(id string) bool {
@@ -111,12 +112,17 @@ func (r *Router) Resolve(mode, model string, needTools bool, h Hint) (chain []st
 		}
 		return false
 	}
+	var list []string
 	if model != "" && model != "auto" {
 		if _, ok := r.cfg.ModelByID(model); !ok {
 			return nil, mode, fmt.Errorf("unknown model %q", model)
 		}
 		chain = append(chain, model)
 	}
+	if r.cfg.DefaultModel != "" {
+		list = append(list, r.cfg.DefaultModel)
+	}
+	list = append(list, r.cfg.Fallback...)
 	explicit := len(chain)
 	var snap *catalog.Snapshot
 	if r.cat != nil {
@@ -124,7 +130,7 @@ func (r *Router) Resolve(mode, model string, needTools bool, h Hint) (chain []st
 		r.cat.Warm()
 	}
 	var skipped []string
-	for _, id := range md.Models {
+	for _, id := range list {
 		m, ok := r.cfg.ModelByID(id)
 		if !ok || has(id) || (needTools && !m.Tools) {
 			continue
@@ -151,7 +157,7 @@ func (r *Router) Resolve(mode, model string, needTools bool, h Hint) (chain []st
 		chain = append(chain, id)
 	}
 	if len(chain) == explicit {
-		// Nothing from the mode's list is usable: take what the providers have.
+		// Nothing from default_model and fallback is usable: take what the providers have.
 		for _, e := range snap.Fallback(3) {
 			if !has(e.ID) {
 				chain = append(chain, e.ID)
@@ -159,13 +165,40 @@ func (r *Router) Resolve(mode, model string, needTools bool, h Hint) (chain []st
 		}
 	}
 	if len(chain) == explicit {
-		// Every model of the mode lacks a key: keep them so the user sees "no key".
+		// Every one of them lacks a key: keep them so the user sees "no key".
 		chain = append(chain, skipped...)
 	}
 	if len(chain) == 0 {
-		return nil, mode, fmt.Errorf("no suitable models for mode %q", mode)
+		return nil, mode, errors.New("no model to use: choose one with /models, add a key (relay keys) or start a local model server")
 	}
 	return chain, mode, nil
+}
+
+// UnknownModelError: the model a program asked for is not one Relay knows.
+type UnknownModelError struct{ Model string }
+
+func (e *UnknownModelError) Error() string { return fmt.Sprintf("unknown model %q", e.Model) }
+
+// ResolveExact is for the gateway, where a program names the model: that model, and no other one
+// takes its place (no fallback list, no depth of thinking, no model chosen by Relay). An empty name
+// means default_model. A missing key is not hidden: the request goes to the model and fails there.
+func (r *Router) ResolveExact(model string) ([]string, error) {
+	if model == "" {
+		model = r.cfg.DefaultModel
+	}
+	if model == "" {
+		return nil, errors.New("the request names no model and Relay has no default_model")
+	}
+	if _, ok := r.cfg.ModelByID(model); !ok {
+		return nil, &UnknownModelError{Model: model}
+	}
+	return []string{model}, nil
+}
+
+// ProviderReady: the provider can be asked now, it needs no key or has one.
+func (r *Router) ProviderReady(name string) bool {
+	k := r.keys[name]
+	return k != nil && (!k.NeedsKey() || k.Count() > 0)
 }
 
 func estimateIn(msgs []provider.Message) int {

@@ -17,7 +17,7 @@ import (
 const (
 	pickMaxRows  = 8
 	catalogFresh = 20 * time.Second // how long the client trusts the list it already has
-	autoDesc     = "the mode's own model chain"
+	autoDesc     = "Relay's default model, then the fallback list"
 )
 
 type pickItem struct {

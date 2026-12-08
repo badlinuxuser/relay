@@ -40,6 +40,12 @@ type Request struct {
 	Tools       []ToolSpec
 	MaxTokens   int
 	Temperature *float64
+	// Effort is how deeply the model should reason: "low", "medium" or "high" ("minimal" and "none"
+	// are passed as they are). Empty: the model's own default. The OpenAI adapter sends it as
+	// reasoning_effort and stops sending it to a model that refuses the setting. The Anthropic
+	// adapter does not use it: extended thinking needs the thinking blocks of every earlier turn
+	// sent back with their signatures, which Relay does not keep.
+	Effort string
 }
 
 type Usage struct {

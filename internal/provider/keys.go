@@ -153,8 +153,12 @@ func DoWithKeys(k *Keys, name string, emit func(Event) error, attempt func(key s
 func DoWithKeysFor(k *Keys, name, model string, emit func(Event) error, attempt func(key string) error) error {
 	tried := 0
 	total := k.Count()
+	// A provider with no keys is still asked once: a local server needs none, and a provider that
+	// needs a key gets the "no key" error below. (The loop used to run `total` times, so with
+	// zero keys the request was never sent at all.)
+	limit := max(total, 1)
 	var lastErr error
-	for tried < total {
+	for tried < limit {
 		key, ok := k.GetFor(model)
 		if !ok {
 			if lastErr != nil {

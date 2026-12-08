@@ -115,7 +115,7 @@ func normModel(name string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ":latest")
 }
 
-// ultraLeader is the model that will lead: the one the user chose, or the first of the chain of the mode.
+// ultraLeader is the model that will lead: the one the user chose, or the default model of Relay (the first of its chain).
 func (s *Server) ultraLeader(sess *session.Session) (string, error) {
 	chain, _, err := s.router.Resolve(ultra.ModeName, sess.Model, true, router.Hint{Agent: true})
 	if err != nil {

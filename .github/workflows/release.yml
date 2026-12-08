@@ -91,6 +91,23 @@ jobs:
               fi
             fi
           done
+
+      - name: Install zip
+        run: sudo apt-get update && sudo apt-get install -y zip
+
+      - name: Create archives
+        run: |
+          cd dist
+          for file in relay-*; do
+            if [[ "$file" == *.exe ]]; then
+              # Windows -> zip
+              zip "${file}.zip" "$file"
+            else
+              # Linux/macOS -> tar.gz
+              tar -czf "${file}.tar.gz" "$file"
+            fi
+            rm "$file"
+          done
           sha256sum * > checksums.txt
 
       - name: Create Release
@@ -100,7 +117,7 @@ jobs:
             dist/relay-*
             dist/checksums.txt
           generate_release_notes: true
-          tag_name: v0.4.8
-          name: Relay 0.4.8
+          tag_name: ${{ github.ref_name }}
+          name: Relay ${{ github.ref_name }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

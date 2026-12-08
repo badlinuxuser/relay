@@ -107,3 +107,33 @@ func TestServerErrorDoesNotRotateKeys(t *testing.T) {
 		t.Fatalf("server error should be returned without key rotation; calls=%d err=%v", calls, err)
 	}
 }
+
+// A local provider has no keys and needs none: the request must still be sent, once.
+func TestKeylessProviderIsStillAsked(t *testing.T) {
+	k := NewKeys("local", nil, fixedKeys{}, false)
+	calls := 0
+	err := DoWithKeysFor(k, "local", "m", noEmit, func(key string) error {
+		calls++
+		if key != "" {
+			t.Errorf("a keyless provider gets an empty key, got %q", key)
+		}
+		return nil
+	})
+	if err != nil || calls != 1 {
+		t.Fatalf("err=%v calls=%d, want one call", err, calls)
+	}
+}
+
+// A provider that needs a key and has none reports it and sends nothing.
+func TestMissingKeyIsReportedWithoutARequest(t *testing.T) {
+	k := NewKeys("cloud", nil, fixedKeys{}, true)
+	calls := 0
+	err := DoWithKeysFor(k, "cloud", "m", noEmit, func(string) error {
+		calls++
+		return nil
+	})
+	pe, ok := err.(*Error)
+	if !ok || !pe.NoKey || calls != 0 {
+		t.Fatalf("err=%v calls=%d, want a NoKey error and no request", err, calls)
+	}
+}

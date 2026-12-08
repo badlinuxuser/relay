@@ -465,6 +465,9 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.scrollKey(key) {
 		return m, nil
 	}
+	if m.inputLineKey(key) {
+		return m, nil
+	}
 	if m.historyKey(key) {
 		return m, nil
 	}

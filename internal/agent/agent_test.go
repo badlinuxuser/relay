@@ -38,8 +38,9 @@ func newAgent(t *testing.T, maxSteps int, h func(w http.ResponseWriter, body str
 	cfg := &config.Config{
 		Providers: []config.Provider{{Name: "p", Kind: "openai", BaseURL: srv.URL + "/v1"}},
 		Models:    []config.Model{{ID: "m", Provider: "p", Name: "m", Tools: true}},
-		Modes:     map[string]config.Mode{"small": {Models: []string{"m"}, MaxSteps: maxSteps}},
+		Modes:     map[string]config.Mode{"small": {MaxSteps: maxSteps}},
 	}
+	cfg.DefaultModel = "m"
 	rt := router.New(cfg, usage.Load(filepath.Join(t.TempDir(), "usage.json")), keysrc{})
 	return &Agent{Cfg: cfg, Router: rt},
 		&session.Session{Mode: "small", Workspace: t.TempDir(), AutoTools: map[string]bool{}}
@@ -561,5 +562,40 @@ func TestDenyWithContextDoesNotCancelOriginalRequest(t *testing.T) {
 	}
 	if atomic.LoadInt32(&offered) != 0 {
 		t.Fatal("declined extension action must not run")
+	}
+}
+
+// A mode is a depth of thinking: the request asks the provider for the matching reasoning level and the
+// model gets the instruction of that depth. The model does not depend on the mode.
+func TestTheModeSetsTheDepthOfThinking(t *testing.T) {
+	for mode, want := range map[string]struct{ effort, hint string }{
+		"small":   {`"reasoning_effort":"low"`, "Depth of thinking: small"},
+		"medium":  {`"reasoning_effort":"medium"`, ""},
+		"hard":    {`"reasoning_effort":"high"`, "Depth of thinking: hard"},
+		"maximum": {`"reasoning_effort":"high"`, "Depth of thinking: maximum"},
+	} {
+		var body string
+		a, s := newAgent(t, 4, func(w http.ResponseWriter, b string, n int) {
+			body = b
+			chunk(w, `{"content":"ok"}`, "stop")
+			done(w)
+		})
+		a.Cfg.Modes[mode] = config.Mode{MaxSteps: 4}
+		s.Mode = mode
+		if _, err := run(t, a, s, false); err != nil {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		if !strings.Contains(body, want.effort) {
+			t.Errorf("%s: the request lacks %s: %s", mode, want.effort, body)
+		}
+		if want.hint != "" && !strings.Contains(body, want.hint) {
+			t.Errorf("%s: the model is not told its depth: %s", mode, body)
+		}
+		if want.hint == "" && strings.Contains(body, "Depth of thinking") {
+			t.Errorf("%s: no extra instruction for the balanced mode", mode)
+		}
+		if !strings.Contains(body, `"model":"m"`) {
+			t.Errorf("%s: the model is the default one: %s", mode, body)
+		}
 	}
 }

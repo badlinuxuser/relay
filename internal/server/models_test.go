@@ -38,7 +38,7 @@ func TestModelsEndpointFollowsKeys(t *testing.T) {
 	defer gem.Close()
 
 	cfg := &config.Config{
-		Listen: "127.0.0.1:0", DefaultMode: "small",
+		Listen: "127.0.0.1:0", DefaultMode: "small", DefaultModel: "gemini-flash",
 		Providers: []config.Provider{
 			{Name: "ollama", Kind: "openai", BaseURL: ollama.URL + "/v1"},
 			{Name: "ollama-cloud", Kind: "openai", BaseURL: cloud.URL + "/v1", KeyFrom: "ollama", Discover: "ollama"},
@@ -46,7 +46,7 @@ func TestModelsEndpointFollowsKeys(t *testing.T) {
 			{Name: "llamacpp", Kind: "openai", BaseURL: "http://127.0.0.1:1/v1"}, // not running
 		},
 		Models: []config.Model{{ID: "gemini-flash", Provider: "gemini", Name: "gemini-3.5-flash", Tools: true}},
-		Modes:  map[string]config.Mode{"small": {Models: []string{"gemini-flash"}}},
+		Modes:  map[string]config.Mode{"small": {}},
 	}
 	s := New(cfg, t.TempDir(), "tok")
 	h := s.Handler()
@@ -163,20 +163,29 @@ func TestModelsEndpointFollowsKeys(t *testing.T) {
 		t.Errorf("unknown provider must be rejected: %d", rec.Code)
 	}
 
-	// the OpenAI-compatible gateway lists them too
+	// the OpenAI-compatible gateway lists the models too, and only models. gemini-flash from config.toml
+	// is not among them: Gemini's own list does not have gemini-3.5-flash.
 	rec = call("GET", "/v1/models", "")
-	for _, id := range []string{"gemini/gemini-2.5-flash", "ollama/granite4.1:3b", "gemini-flash", "relay-small"} {
+	for _, id := range []string{"gemini/gemini-2.5-flash", "ollama/granite4.1:3b"} {
 		if !strings.Contains(rec.Body.String(), `"`+id+`"`) {
 			t.Errorf("/v1/models lacks %s: %s", id, rec.Body)
 		}
 	}
+	for _, id := range []string{"relay-auto", "relay-small", "relay-hard", "auto", "gemini-flash"} {
+		if strings.Contains(rec.Body.String(), `"`+id+`"`) {
+			t.Errorf("/v1/models must not offer %s: %s", id, rec.Body)
+		}
+	}
 
-	// status shows the chain that is really used
+	// status: a mode is a depth of thinking, and the model Relay uses by default is what can be used now
 	rec = call("GET", "/api/status", "")
 	var st proto.StatusResp
 	json.Unmarshal(rec.Body.Bytes(), &st)
-	if len(st.Modes) != 1 || len(st.Modes[0].Effective) == 0 {
+	if len(st.Modes) != 1 || st.Modes[0].Effort != "low" {
 		t.Errorf("status modes: %+v", st.Modes)
+	}
+	if st.DefaultModel == "" || len(st.DefaultChain) == 0 {
+		t.Errorf("status default model: %q %v", st.DefaultModel, st.DefaultChain)
 	}
 	// local servers that answer are listed; the one that is not running is not
 	// (the fake cloud providers of this test also sit on localhost, so only check the two that matter)

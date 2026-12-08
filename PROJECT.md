@@ -10,7 +10,7 @@ interface, coding agents, an OpenAI-compatible gateway, a mascot with emotions. 
 the product is for ordinary users, so the interface (TUI, CLI, the web pages), the example config and all
 documentation are in English.
 
-Tagline (README, as of 0.4.8): "Your local-first AI workstation — every agent, every provider." (earlier tagline, superseded: "Faster. Closer. Together.")
+Tagline (README, as of 0.4.7): "Your local-first AI workstation — every agent, every provider." (earlier tagline, superseded: "Faster. Closer. Together.")
 
 ## Decisions taken (and why)
 
@@ -30,7 +30,7 @@ Tagline (README, as of 0.4.8): "Your local-first AI workstation — every agent,
 | The rainbow for maximum is computed at runtime | The accent colours of the palette (green) are recoloured by hue = f(x, y, t) |
 | Relay finds the models itself (`internal/catalog`), ids are `provider/model` | A list in the config goes stale and the user wants to see what really exists: what is installed in Ollama, Ollama cloud by key, the Gemini list. `Config.ModelByID` understands any `provider/model` of a configured provider, so router, gateway and sessions work unchanged |
 | `ollama-cloud` is a separate provider with `key_from = "ollama"` | Ollama cloud is another address (`ollama.com`) with the same key; there is one key card. For old `config.toml` files the provider is added implicitly (`addImplicitProviders`), because the file is never rewritten. The same for the processes `ollama` and `llamacpp` (`addImplicitProcesses`) |
-| The Ollama and Gemini lists are treated as complete (`Authoritative`) | A model that is not in the list is skipped in the mode chain; an uninstalled local model is replaced by 2 installed ones. If the list cannot be fetched nothing is hidden |
+| The Ollama and Gemini lists are treated as complete (`Authoritative`) | A model that is not in the list is skipped in the chain (`default_model`, `fallback`) and is not offered by the gateway; an uninstalled local model is replaced by 2 installed ones. If the list cannot be fetched nothing is hidden |
 | Provider errors are shown only on the keys page | The terminal stays calm; a provider without access adds nothing to the model list |
 | Reasoning is split from the answer in the provider layer (`provider/thinking.go`) | Models write it in different ways (`<thought>` tags in the text, `reasoning_content`, `reasoning`, Anthropic `thinking_delta`). The backend turns all of them into `thinking` events, and does not send them at all when the setting is off |
 | Gemini `thought_signature` is kept with the tool call (`ToolCall.Extra`) | Without it Gemini answers HTTP 400 on the next agent step |
@@ -50,7 +50,7 @@ Tagline (README, as of 0.4.8): "Your local-first AI workstation — every agent,
 | The step limit is soft | `max_steps` is where a notice appears; the hard limit is 4x (max 120), then one more turn without tools to summarise; the same call 4 times in a row stops the agent |
 | Long conversations are fitted to the context of the model before each request | `agent/context.go`: old tool results are shortened, then the oldest turns are left out (from a user message); the stored history is not changed. `context` in `config.toml` (default 128000) |
 | The feed is drawn once per entry | `tui/perf.go` `feedCache`; control codes of terminals are removed from outside text (`cleanText`); `View`/`Update` recover from panics and write `crash.log` |
-| Fallback of a failed model stays inside its provider (agent and chat) | Asking the user (allow / always / deny); the gateway and `/compare` still fall back silently along the chain |
+| Fallback of a failed model stays inside its provider (agent and chat) | Asking the user (allow / always / deny); `/compare` still falls back silently along the chain. The gateway never falls back to another model |
 | The version is 0.3.x | 0.1.0 is the first numbered release (earlier numbers 0.4 ... 0.9 were working names). The client restarts the background service only when the version string differs, so every build that changes the service gets a new patch number (0.1.1 ...) |
 
 
@@ -65,7 +65,7 @@ Tagline (README, as of 0.4.8): "Your local-first AI workstation — every agent,
 
 The "mode = sheet colour" pairing was my choice (green is the lightest, red the heaviest); the author did not
 specify it, so it can be changed in `THEMES` (`tools/sprites/build.py`) and `themeFor` (`internal/tui/theme.go`).
-A mode also sets the model chain and the agent's `max_steps` (`[modes.*]` in the config).
+A mode is a **depth of thinking** (0.5.0): it sets the reasoning level sent to the provider (`config.EffortFor`), a short instruction (`agent.depthPrompt`) and the agent's `max_steps` (`[modes.*]` in the config). It does not choose models: `default_model` and `fallback` do (old `[modes.*] models` are migrated by `config.migrateModels`).
 
 ## Mascot emotions
 
@@ -92,7 +92,7 @@ mapped in `internal/tui/model.go` (`handleEvent`):
 - `internal/daemon`: backend start (`relay daemon`): token, `daemon.json`, `SetAddr` (the OAuth callback address), clean shutdown, autostart of processes.
 - `internal/keystore`, `internal/settings` (`settings.json`: includes `builder_view`, `suggest_tools`), `internal/browser`, `internal/proto` (all DTOs and events: the single source of truth), `internal/config` (TOML, `example.toml`, `layout.go`: the extension folders).
 - `internal/provider`: `Client` (`Stream` with a callback), `Keys` (rotation, rest after a limit: **per model** for a rate limit, whole key for no credit; `GetFor`, `DoWithKeysFor`), `OpenAI`, `Anthropic` (reports `EvFinish`, passes on a tool call cut by the limit), `thinking.go`, error classification. `InternalPrefix` marks messages that Relay adds for the model.
-- `internal/router`: `Resolve`, `StreamAsk` (same-provider fallback with questions, `nextOfProvider`, max 8 tries), `Stream` (silent chain fallback for the gateway and compare), `attempt`, usage accounting, `MaxOutput` of a model is passed on.
+- `internal/router`: `Resolve` (chosen model, `default_model`, `fallback`), `ResolveExact` (the gateway: that model only), `ProviderReady`, `StreamAsk` (same-provider fallback with questions, `nextOfProvider`, max 8 tries), `Stream` (silent chain fallback for compare; a one-model chain in the gateway), `attempt`, usage accounting, `MaxOutput` of a model is passed on.
 - `internal/agent`: the step loop (`agent.go`): continuation after the output limit, soft step limit with a summary turn, loop detection, `registry()` built at every step, consent and order gates in `runTool` (`NeedsOffer`, `NeedsRead`, `CancelOnDeny`, `OnceOnly`, `Denier`, `BuildOffer`), the sign-in pause (`signIn`, event `auth`), progress events, prompts (`agentPrompt`, `suggestPrompt`, `environmentPrompt`); `context.go` (`fitContext`).
 - `internal/tools`: `read_file`, `list_dir`, `grep`, `write_file`, `edit_file`, `run_shell`, `web_fetch`, the MCP adapter (`mcp.go`), the skill tools `load_skill` / `read_skill_file` (`skills.go`), `progress.go` (the optional interfaces above, `Progress` reporting). Paths are limited to the workspace (symlinks are not resolved: a known gap).
 - `internal/mcp`: `config.go` (mcp.json, `Parse` rejects the whole file on one bad entry, kinds, `OAuthConfig`, `Fingerprint`, `buildEnv`), `trust.go`, `rpc.go` (JSON-RPC, `Transport`, `AuthError`, `AuthRequiredError`, `SignInTool`, `AuthMarker`), `stdio.go`, `http.go`, `client.go`, `manager.go` (`Manager`: states, reload with the last good config, lazy reconnect, `Dial`, consent-prepared sign-in: `AuthorizationDescription`, `Authorize`, `NeedsSignIn`, `Forget`).
@@ -120,9 +120,9 @@ mapped in `internal/tui/model.go` (`handleEvent`):
 
 ## Status
 
-**Current: 0.4.8**, first tagged release in preparation. On top of everything below, 0.3.x added the LFI Core OAuth/Connections foundation (see the 0.3.0/0.3.1 sections further down and `docs/LFI_CORE.md`/`ADR-0001-LFI-CORE.md`) and 0.4.x added UltraCode, a user-picked team of models led by the model the user chose (see the 0.4.0–0.4.8 sections below and `docs/ULTRA_CODING.md`). `CHANGELOG.md` is the authoritative per-version list; this section is a narrative summary and can lag it. README.md was refreshed for 0.4.8 (badges, provider/language list, an UltraCode explainer) — re-check it stays accurate whenever a provider, command or mode changes.
+**Current: 0.5.0** (built on the 0.4.7 sources; the changes are in `CHANGELOG.md`; prepared without a Go toolchain, so build, vet and tests are still to be run). The note below is the state of 0.4.7: first tagged release in preparation (uploaded by the author as `relay-v0_4_7-ultracode-team-coverage.zip`, no known blocking regressions reported). On top of everything below, 0.3.x added the LFI Core OAuth/Connections foundation (see the 0.3.0/0.3.1 sections further down and `docs/LFI_CORE.md`/`ADR-0001-LFI-CORE.md`) and 0.4.x added UltraCode, a user-picked team of models led by the model the user chose (see the 0.4.0–0.4.7 sections below and `docs/ULTRA_CODING.md`). `CHANGELOG.md` is the authoritative per-version list; this section is a narrative summary and can lag it. README.md was refreshed for 0.4.7 (badges, provider/language list, an UltraCode explainer) — re-check it stays accurate whenever a provider, command or mode changes.
 
-Known still-open items as of 0.4.8: native macOS Keychain / Windows Credential Manager adapters, vault master-key rotation UX, Slack/Notion OAuth profiles, a settings-UI page for adding MCP servers by hand, Node/Go builder SDKs (Python only), and a full compiled/`go test ./...` pass by the author in a real Go 1.24.2 environment (the sandbox this project is drafted in has repeatedly lacked network access to the module proxy; see the verification notes throughout this file and CHANGELOG.md).
+Known still-open items as of 0.4.7: native macOS Keychain / Windows Credential Manager adapters, vault master-key rotation UX, Slack/Notion OAuth profiles, a settings-UI page for adding MCP servers by hand, Node/Go builder SDKs (Python only), and a full compiled/`go test ./...` pass by the author in a real Go 1.24.2 environment (the sandbox this project is drafted in has repeatedly lacked network access to the module proxy; see the verification notes throughout this file and CHANGELOG.md).
 
 ### 0.2.1 session notes (historical — superseded by everything above and by CHANGELOG.md)
 
@@ -161,7 +161,7 @@ Verification note: the sandbox has no access to proxy.golang.org. The OAuth and 
 
 - Tests: provider adapters (OpenAI finish and Anthropic cut call are covered; the rest is not), path resolution in tools, SSE parsing in the client, TUI interaction.
 - The token count is estimated as `len/4` when a provider reports none; `context` per model is needed for small local models.
-- Gateway: pass through `tools`/`tool_calls`; `/v1/embeddings`.
+- Gateway: `/v1/embeddings`; the OpenAI Responses API (`/v1/responses`, Codex CLI); Ollama's own API for clients that expect it; enforcing `tool_choice`. `tools`/`tool_calls` pass through since 0.4.7; `/v1/messages` and `relay gateway` exist, `relay start` runs any program (opencode, openclaw, aider, claude have presets) (the Claude Code and OpenClaw's config schema and `openclaw tui` were written from memory and are not verified against a real install).
 - Agent: parallel tools, cancelling the shell with `esc` while it runs, a diff preview before approval, multi-agent work, subagents.
 - Builder: Node/Go SDKs; a general secret store for non-OAuth API keys; Git install of skills and servers (`relay skill add github:...`), a registry; the Extensions page of the web UI; showing the code of a new program in the approval box (now only a summary).
 - Mascot: use the action frames (`run`, `link`, `summon`), blinking, lines by mood; a mood for building.

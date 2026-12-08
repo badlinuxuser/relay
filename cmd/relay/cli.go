@@ -45,9 +45,18 @@ func cmdStatus() int {
 	}
 	fmt.Printf("Relay %s · backend %s · folder %s\n\n", st.Version, cl.Base, st.Workspace)
 
-	fmt.Println("Modes:")
+	if st.DefaultModel != "" {
+		fmt.Printf("Default model: %s", st.DefaultModel)
+		if len(st.DefaultChain) > 1 {
+			fmt.Printf(" (if it fails: %s)", strings.Join(st.DefaultChain[1:], ", "))
+		}
+		fmt.Println()
+	} else {
+		fmt.Println("Default model: none that can be used now (add a key: relay keys, or start a local server)")
+	}
+	fmt.Println("\nModes (how deeply the model thinks; Relay's own interface only):")
 	for _, m := range st.Modes {
-		fmt.Printf("  %-8s %s\n", m.Name, strings.Join(m.Models, " → "))
+		fmt.Printf("  %-8s reasoning %-6s up to %d agent steps\n", m.Name, m.Effort, m.MaxSteps)
 	}
 
 	fmt.Println("\nProviders:")

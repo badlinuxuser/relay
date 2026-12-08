@@ -1,4 +1,4 @@
-# Ultra-Coding (Relay 0.4.7)
+# Ultra-Coding (Relay 0.5.0)
 
 A team of models, one mission. The model you chose leads; other models help; **you** choose them, with buttons; the budget is shared.
 
@@ -36,7 +36,7 @@ At the start of a task Relay creates PLAN.md in the session workspace root. The 
 
 The user's wording does not change the team contract: even if the user says "you", addresses the leader by its model name, or asks "can you do this?", the request is for the entire selected team. The leader must delegate substantive work rather than interpreting direct address as permission to work alone.
 
-The leader (the model you chose, or the first of the `hard` chain with `auto`) is strictly the planner, reviewer and integrator. It assigns substantive work with `team_delegate` or `team_delegate_parallel`, waits for responses, checks them, resolves contradictions and assembles one final answer. It must not take over a member's assigned role or recreate a missing deliverable.
+The leader (the model you chose, or Relay's default model with `auto`) is strictly the planner, reviewer and integrator. It assigns substantive work with `team_delegate` or `team_delegate_parallel`, waits for responses, checks them, resolves contradictions and assembles one final answer. It must not take over a member's assigned role or recreate a missing deliverable.
 
 A member receives one task and the context the leader wrote (cut to a limit), then runs as an isolated Relay Agent in the same workspace. It can use the normal Agent tools, installed Skills, file tools, Builder tools and connected MCP tools, subject to Relay's existing approval and authentication rules. It does not receive the leader's conversation history, cannot change the team or give tasks to others, and cannot recursively delegate. If it cannot complete the task, it must start its response with `UNABLE:`. The leader cannot give a task to itself. A call that fails on a plain connection problem or a provider hiccup ("overloaded") is retried automatically with the same member, a few times with a short wait between tries (`max_retries`, `retry_backoff_seconds` below) — this is infrastructure, not something the leader asks for or can see. A rate limit, a missing key, a billing problem, an auth failure, a timeout, an empty answer, or a member that is still unavailable after those retries stops the entire request immediately. Parallel calls are cancelled where possible. The leader must not replace the failed member, reassign its work, continue with a smaller team, or retry a member itself.
 

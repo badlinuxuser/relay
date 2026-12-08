@@ -115,7 +115,7 @@ func (m *model) ultraGotInfo(msg ultraInfoMsg) {
 	}
 	lead := msg.info.Leader
 	if lead == "" {
-		lead = "the model of the mode"
+		lead = "the model in use"
 	}
 	m.ov = overlay{
 		kind:  ovUltraSize,

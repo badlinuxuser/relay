@@ -9,7 +9,7 @@ import (
 	"relay/internal/settings"
 )
 
-const Version = "0.4.8"
+const Version = "0.5.0"
 
 // UltraWarning is shown before Ultra-Coding is switched on.
 const UltraWarning = "Ultra-Coding sends one task to several models at once and the leader reads all of their answers. " +
@@ -215,12 +215,12 @@ type AddKeyReq struct {
 	Label    string `json:"label"`
 }
 
+// ModeInfo is a depth of thinking. Effort is the reasoning level asked from providers that have the
+// setting; MaxSteps is the budget of steps of the agent. A mode does not choose a model.
 type ModeInfo struct {
-	Name   string   `json:"name"`
-	Models []string `json:"models"`
-	// Effective is the chain that is really used now: Models without the ones that
-	// have no key or are not installed, plus installed models in their place.
-	Effective []string `json:"effective,omitempty"`
+	Name     string `json:"name"`
+	Effort   string `json:"effort"`
+	MaxSteps int    `json:"max_steps"`
 }
 
 // ProcessReq is the optional body of POST /api/processes/{name}/start.
@@ -277,6 +277,11 @@ type StatusResp struct {
 	MCPServers []MCPServerInfo `json:"mcp_servers"`
 	MCPError   string          `json:"mcp_error,omitempty"` // a problem in mcp.json that is being ignored
 	Skills     []SkillInfo     `json:"skills"`
+
+	// DefaultModel is the model Relay's interface uses when none is chosen: the first one that can be
+	// used now (a key present, installed). DefaultChain is it with the models to fall back to.
+	DefaultModel string   `json:"default_model"`
+	DefaultChain []string `json:"default_chain,omitempty"`
 }
 
 type MCPToolInfo struct {

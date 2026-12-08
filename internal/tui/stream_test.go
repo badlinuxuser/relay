@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-
 	"relay/internal/proto"
 	"relay/internal/settings"
 )
@@ -199,7 +197,7 @@ func TestSelectModeFreezesTheScreen(t *testing.T) {
 	if !strings.Contains(before, "select mode") {
 		t.Error("the hint line explains select mode")
 	}
-	next, c2 := m.handleKey(tea.KeyMsg{S: "x"})
+	next, c2 := m.handleKey(keyS("x"))
 	m = next.(model)
 	if m.selecting || !m.mouseOn || c2 == nil || m.input.Value() != "" {
 		t.Errorf("any key leaves select mode and is not typed: selecting=%v mouse=%v input=%q", m.selecting, m.mouseOn, m.input.Value())

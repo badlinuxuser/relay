@@ -112,6 +112,21 @@ Workspace: %s
 Use the available tools to inspect and change files and to run commands. Read before you edit.
 Make small, correct changes, verify them (build/tests) when possible, and finish with a short summary of what you did.`
 
+// depthPrompt tells the model how deeply to think in a mode. The mode also sets the reasoning level
+// the provider is asked for (config.EffortFor) and the budget of steps; this part works for every
+// model, including those that have no reasoning setting. "medium" is the model's own balance.
+func depthPrompt(mode string) string {
+	switch mode {
+	case "small":
+		return "Depth of thinking: small. Answer directly and briefly. Do not deliberate at length, do not weigh alternatives, and do not re-check what is obvious. Use as few steps as the task allows."
+	case "hard":
+		return "Depth of thinking: hard. Think carefully before you act: understand the problem, consider the alternatives and choose with care. Check your work (build, run, test) before you say it is done."
+	case "maximum", config.ModeUltra:
+		return "Depth of thinking: maximum. Reason as thoroughly as you can. Break the problem down, weigh the alternatives and their risks, look for edge cases and mistakes in your own plan, and verify the result in every way available (build, run, tests, reading again the files you changed) before you say it is done. Take the steps you need and do not stop early to save effort."
+	}
+	return ""
+}
+
 func buildSystem(cfg *config.Config, sess *session.Session, agentMode bool, skillsPrompt string, suggest bool) string {
 	var parts []string
 	if agentMode {
@@ -128,6 +143,9 @@ func buildSystem(cfg *config.Config, sess *session.Session, agentMode bool, skil
 		if p := cfg.PresetPrompt(sess.Preset); p != "" {
 			parts = append(parts, p)
 		}
+	}
+	if d := depthPrompt(sess.Mode); d != "" {
+		parts = append(parts, d)
 	}
 	return strings.Join(parts, "\n\n")
 }
@@ -216,7 +234,7 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 		if pinned != "" {
 			model = pinned // the next steps start where the last one succeeded, not on the model that failed
 		}
-		chain, _, err := a.Router.Resolve(sess.Mode, model, sess.Agent, router.Hint{
+		chain, usedMode, err := a.Router.Resolve(sess.Mode, model, sess.Agent, router.Hint{
 			Chars: len(text), Agent: sess.Agent, Code: strings.Contains(text, "```"),
 		})
 		if err == nil && sess.TeamMember && len(chain) > 1 {
@@ -228,6 +246,7 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 			emit(proto.Event{Type: "error", Kind: "internal", Text: err.Error()})
 			return err
 		}
+		req.Effort = config.EffortFor(usedMode) // the depth of thinking, for providers that have the setting
 		var trimmed bool
 		req.Messages, trimmed = fitContext(req.Messages, a.contextBudget(chain[0]))
 		if trimmed && !notedTrim {

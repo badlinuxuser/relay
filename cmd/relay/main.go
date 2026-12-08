@@ -20,15 +20,28 @@ const usage = `relay: launcher and router for AI models
 Usage:
   relay                     start the interface (the backend starts by itself)
   relay keys                open the API keys page in your browser
-  relay status              backend status: providers, keys, processes, usage
+  relay status              backend status: default model, providers, keys, processes, usage
   relay mcp ...             MCP servers: list, add, remove, test, trust, connect (relay mcp help)
   relay skill ...           skills: list, add, remove, info, validate (relay skill help)
   relay stop                stop the background backend
+  relay start <command>     run any program through the Relay gateway (relay help start)
+                             opencode, openclaw, aider, claude, or your own command
+  relay gateway [client]    address, key and setup to use your models from any program or app
+  relay models              the models a program can use through the gateway
   relay daemon              run the backend in this terminal
   relay install [--dir D]   install to PATH (Linux: ~/.local/bin, Windows: %LOCALAPPDATA%\Programs\relay)
   relay uninstall           remove from PATH
   relay config [--example]  config path, or an example config
   relay version
+  relay help [command]      detailed help and examples
+
+Examples:
+  relay
+  relay start opencode
+  relay start opencode -- --model relay/ollama/granite4.1:3b
+  relay start openclaw --configure
+  relay status
+  relay config --example
 
 Interface flags:
   --no-spawn   do not start the backend automatically
@@ -53,6 +66,12 @@ func dispatch(cmd string, args []string) int {
 	switch cmd {
 	case "daemon":
 		return daemon.Run(args)
+	case "start":
+		return cmdStart(args)
+	case "gateway", "connect":
+		return cmdGateway(args)
+	case "models":
+		return cmdModels()
 	case "keys":
 		return cmdKeys()
 	case "status":
@@ -73,7 +92,26 @@ func dispatch(cmd string, args []string) int {
 		fmt.Println("relay", proto.Version)
 		return 0
 	case "help":
-		fmt.Print(usage)
+		if len(args) == 0 {
+			fmt.Print(usage)
+			return 0
+		}
+		switch args[0] {
+		case "start":
+			fmt.Print(startHelp)
+		case "gateway", "connect":
+			fmt.Print(gatewayHelp)
+		case "daemon":
+			fmt.Print("relay daemon — run the Relay backend in the foreground.\n\nOptions:\n  --config PATH   use a specific config.toml\n  --listen ADDR   override the configured listen address\n")
+		case "config":
+			fmt.Print("relay config — print the active config.toml path. Use `relay config --example` to print the embedded example configuration.\n")
+		case "mcp":
+			fmt.Print("relay mcp — manage MCP servers. Run `relay mcp help` for subcommands.\n")
+		case "skill", "skills":
+			fmt.Print("relay skill — manage Skills. Run `relay skill help` for subcommands.\n")
+		default:
+			fmt.Printf("No detailed help page for %q. Run `relay help` for the command overview.\n", args[0])
+		}
 		return 0
 	}
 	fmt.Fprintf(os.Stderr, "relay: unknown command %q\n\n%s", cmd, usage)

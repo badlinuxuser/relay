@@ -146,12 +146,12 @@ func renderEntry(e entry, w int, st styles) []string {
 		out = append(out, "")
 
 	case eAssistant:
-		for i, l := range wrapText(e.text, body) {
+		for i, l := range renderMarkdown(e.text, body, st.text, false, st) {
 			p := "  "
 			if i == 0 {
 				p = st.accent.Render("● ")
 			}
-			out = append(out, p+st.text.Render(l))
+			out = append(out, p+l)
 		}
 		if e.model != "" {
 			out = append(out, "  "+st.dim.Render("↳ "+e.model))
@@ -251,18 +251,8 @@ func (m model) modelLabel() string {
 	if m.sess != nil && m.sess.Model != "" {
 		return m.sess.Model
 	}
-	if m.status != nil {
-		for _, md := range m.status.Modes {
-			if md.Name != m.mode {
-				continue
-			}
-			if len(md.Effective) > 0 { // what is really used: installed models, keys present
-				return md.Effective[0]
-			}
-			if len(md.Models) > 0 {
-				return md.Models[0]
-			}
-		}
+	if m.status != nil && m.status.DefaultModel != "" { // what is really used: installed, with a key
+		return m.status.DefaultModel
 	}
 	return "—"
 }
@@ -327,7 +317,7 @@ func (m model) sidebar(w, h int, th theme, st styles) []string {
 		set = m.sprites["small"]
 	}
 	mood := m.mc.frame(now)
-	if cols, rows := set.size(mood); m.appSettings().Mascot && rows > 0 && h >= rows+14+max(1, len(m.runningList()))+m.extHeight() {
+	if cols, rows := set.size(mood); m.appSettings().Mascot && m.appSettings().SidebarSections.Mascot && rows > 0 && h >= rows+14+max(1, len(m.runningList()))+m.extHeight() {
 		var art string
 		if p, on := m.transition(); on {
 			scan := mixHex(th.accent, "#FFFFFF", 0.6)
@@ -342,14 +332,16 @@ func (m model) sidebar(w, h int, th theme, st styles) []string {
 		lines = append(lines, "")
 	}
 
-	label, say := m.mc.caption(now)
-	lines = append(lines, " "+st.accentBold.Render("◆ "+label))
-	if say != "" {
-		for i, l := range wrapText(say, w-2) {
-			if i >= 2 {
-				break
+	if m.appSettings().Mascot && m.appSettings().SidebarSections.Mascot {
+		label, say := m.mc.caption(now)
+		lines = append(lines, " "+st.accentBold.Render("◆ "+label))
+		if say != "" {
+			for i, l := range wrapText(say, w-2) {
+				if i >= 2 {
+					break
+				}
+				lines = append(lines, " "+st.dim.Render(l))
 			}
-			lines = append(lines, " "+st.dim.Render(l))
 		}
 	}
 
@@ -375,18 +367,20 @@ func (m model) sidebar(w, h int, th theme, st styles) []string {
 		}
 		teamValue = fmt.Sprintf("%d %s", teamSize, unit)
 	}
-	lines = append(lines, sep,
-		kv("mode", st.accentBold.Render(displayModeName(m.mode))),
-		kv(leadKey, st.text.Render(shorten(m.modelLabel(), w-11))),
-		kv(teamKey, st.text.Render(teamValue)),
-		kv("folder", st.text.Render(shortLeft(shortPath(m.folder()), w-11))),
-		kv("tokens", st.text.Render(humanTokens(m.totIn)+" / "+humanTokens(m.totOut))),
-		kv("context", st.text.Render(humanTokens(m.ctxTokens))),
-		kv("cost", st.text.Render(fmt.Sprintf("$%.4f", m.totCost))),
-	)
+	if m.appSettings().SidebarSections.Overview {
+		lines = append(lines, sep,
+			kv("mode", st.accentBold.Render(displayModeName(m.mode))),
+			kv(leadKey, st.text.Render(shorten(m.modelLabel(), w-11))),
+			kv(teamKey, st.text.Render(teamValue)),
+			kv("folder", st.text.Render(shortLeft(shortPath(m.folder()), w-11))),
+			kv("tokens", st.text.Render(humanTokens(m.totIn)+" / "+humanTokens(m.totOut))),
+			kv("context", st.text.Render(humanTokens(m.ctxTokens))),
+			kv("cost", st.text.Render(fmt.Sprintf("$%.4f", m.totCost))),
+		)
+	}
 
 	// processes that are running now (started by Relay or by you): Ollama, llama.cpp, LM Studio, ...
-	if m.status != nil {
+	if m.status != nil && m.appSettings().SidebarSections.Processes {
 		lines = append(lines, sep, " "+st.gray.Render("processes"))
 		run := m.runningList()
 		if len(run) == 0 {
@@ -398,7 +392,7 @@ func (m model) sidebar(w, h int, th theme, st styles) []string {
 	}
 
 	// MCP servers and skills
-	if rows := m.extRows(); len(rows) > 0 {
+	if rows := m.extRows(); len(rows) > 0 && m.appSettings().SidebarSections.Extensions {
 		lines = append(lines, sep, " "+st.gray.Render("extensions"))
 		for _, r := range rows {
 			lines = append(lines, " "+st.accent.Render(r.dot)+" "+st.text.Render(shorten(r.name, max(6, w-16)))+" "+st.dim.Render(r.note))
@@ -444,7 +438,7 @@ func (m model) header(st styles) string {
 	if m.cl == nil {
 		s += st.dim.Render("  connecting…")
 	}
-	if !m.showSidebar() {
+	if !m.showSidebar() && m.appSettings().Mascot && m.appSettings().SidebarSections.Mascot {
 		label, _ := m.mc.caption(m.now())
 		s += "  " + st.dim.Render("· "+label)
 	}

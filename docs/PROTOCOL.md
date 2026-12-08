@@ -15,8 +15,8 @@ Relay's MCP client targets protocol `2025-06-18` and accepts `2025-03-26` for le
 
 | Method and path | Description |
 |---|---|
-| `GET /api/health` | no authorization: `{"ok":true,"version":"0.4.8"}`; a client restarts a backend of another version |
-| `GET /api/status` | modes (`effective`: the chain that is really used), models, providers (number of keys and how many are usable), processes, local servers that answer now (`servers`), usage, presets, MCP (`mcp`: names of connected servers; `mcp_servers`: the servers without their tools; `mcp_error`), `skills` (installed, with `enabled` and `builtin`), and the user's `settings` |
+| `GET /api/health` | no authorization: `{"ok":true,"version":"0.5.0"}`; a client restarts a backend of another version |
+| `GET /api/status` | modes (`name`, `effort`: the reasoning level, `max_steps`: a mode is a depth of thinking, not a model), `default_model` and `default_chain` (the model Relay uses when none is chosen, and the ones it falls back to; only what can be used now), models, providers (number of keys and how many are usable), processes, local servers that answer now (`servers`), usage, presets, MCP (`mcp`: names of connected servers; `mcp_servers`: the servers without their tools; `mcp_error`), `skills` (installed, with `enabled` and `builtin`), and the user's `settings` |
 | `GET /api/models` | every model to choose from: the ones the providers report (`ollama/…`, `ollama-cloud/…`, `gemini/…`), official providers first; a provider without access adds nothing (models from the config show only with `discover = "none"`); `providers` has the number found, `local`, `skipped` ("no key") and `error`. `?refresh=1` asks the providers again; adding or deleting a key clears the 60 s cache by itself |
 | `GET /api/sessions` | list of sessions (no messages), with `tokens_in`, `tokens_out`, `cost` |
 | `POST /api/sessions` | create: `{"mode":"small","workspace":"/path"}` (without `mode` the default mode of the settings is used) |
@@ -105,11 +105,43 @@ curl -N -X POST localhost:8787/api/sessions/$SID/messages \
      -H "Authorization: Bearer $TOKEN" -d '{"text":"Hello"}'
 ```
 
-## OpenAI gateway
+## Gateway for other programs (OpenAI and Anthropic protocols)
 
-Compatible in format with `/v1/chat/completions` and `/v1/models`: streaming and plain modes,
-`usage` in the answer. `model`: `relay-small|medium|hard|maximum`, `auto`, or a model id.
-Not supported: `tools` and `function_calling` (requests with them are handled as plain chat).
+The gateway is a bridge between a program and the models Relay can reach. Modes, the fallback list, Relay's
+tools and skills and Ultra-Coding do not exist here.
+
+Compatible in format with `/v1/chat/completions`, `/v1/models` and `/v1/models/{id}`: streaming and plain
+modes, `usage` in the answer (in a stream with `stream_options.include_usage`). `model` is an id from
+`GET /v1/models`: `<provider>/<model>` (`ollama/granite4.1:3b`) or the short name of a `[[models]]` entry; a
+`relay/` prefix is dropped; an empty name is `default_model`. The list has the models that can be used now (the
+provider has a key or needs none, and really has the model), the default model first, `context_length` when
+known. There are no `relay-*` or `auto` names: a name Relay does not know is `404` with
+`error.type = "model_not_found"` (Anthropic: `not_found_error`). The request goes to that model and to no other:
+there is no fallback to another model (several keys of one provider are still rotated on a limit).
+`reasoning_effort` (`minimal`, `low`, `medium`, `high`, `none`) of a client is passed to the model; without it
+Relay sends none.
+
+Anthropic Messages API: `POST /v1/messages` (text, `tool_use` and `tool_result` blocks, streaming events
+`message_start` ... `message_stop`) and `POST /v1/messages/count_tokens` (an estimate). `model` is the same kind
+of id as above (a Claude name is not mapped to anything); thinking, images and server-side tools are not
+passed on. Errors: `{"type":"error","error":{"type","message"}}`. The key may also come in `x-api-key` or
+`api-key`. `GET /v1/models/{id}` describes one model. Requests with an `Origin` header get CORS headers and
+`OPTIONS` is answered; the key is still required.
+
+Tools: `tools` (type `function`), assistant messages with `tool_calls` and messages with the role
+`tool` are passed to the model. The model's tool calls come back as `message.tool_calls`, in a stream
+as `delta.tool_calls` chunks (one complete call per chunk, with `index`), and `finish_reason` is
+`tool_calls` (`length` if the output limit cut the answer). An answer made only of tool calls has
+`content: null` (no text chunks in a stream). The gateway never runs a tool, and the router changes the
+request is never repeated by Relay on another model, so a retry cannot repeat a side effect.
+`tool_choice: "none"` offers no tools; other values are not enforced.
+
+A stream starts with the headers (`Content-Type: text/event-stream`, `Cache-Control: no-cache`) and an
+event with `delta.role = "assistant"`, and ends with `data: [DONE]`. An error before the first event is a
+normal JSON response `{"error":{"message","type"}}` with the status 429 (`rate_limit_error`), 503
+(`provider_key_missing`), 402 (`provider_billing_error`) or 502 (`provider_auth_error`, `upstream_error`);
+401 is only for a wrong Relay token. An error after the stream has started is sent as one `data:`
+event with `error`, followed by `[DONE]`.
 
 ## Protection
 

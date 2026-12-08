@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,9 +37,9 @@ func newRouter(t *testing.T, tags string, src keysrc) (*Router, *catalog.Catalog
 			{ID: "local-small", Provider: "ollama", Name: "qwen2.5-coder:7b", Tools: true},
 			{ID: "haiku", Provider: "anthropic", Name: "claude-haiku-5-5", Tools: true},
 		},
-		Modes: map[string]config.Mode{
-			"small": {Models: []string{"local-small", "haiku"}},
-		},
+		DefaultModel: "local-small",
+		Fallback:     []string{"haiku"},
+		Modes:        map[string]config.Mode{"small": {}},
 	}
 	rt := New(cfg, usage.Load(filepath.Join(t.TempDir(), "usage.json")), src)
 	cat := catalog.New(cfg, rt.Keys)
@@ -132,7 +133,9 @@ func TestStreamAskBeforeSwitchingModels(t *testing.T) {
 			{ID: "bad-model", Provider: "p", Name: "bad", Tools: true},
 			{ID: "good-model", Provider: "p", Name: "good", Tools: true},
 		},
-		Modes: map[string]config.Mode{"small": {Models: []string{"bad-model", "good-model"}}},
+		DefaultModel: "bad-model",
+		Fallback:     []string{"good-model"},
+		Modes:        map[string]config.Mode{"small": {}},
 	}
 	r := New(cfg, usage.Load(filepath.Join(t.TempDir(), "usage.json")), keysrc{})
 	chain := []string{"bad-model", "good-model"}
@@ -190,7 +193,9 @@ func twoProviders(t *testing.T, srv *httptest.Server) *Router {
 			{ID: "bad2-m", Provider: "p", Name: "bad2", Tools: true},
 			{ID: "good-m", Provider: "p", Name: "good", Tools: true},
 		},
-		Modes: map[string]config.Mode{"small": {Models: []string{"bad1-m", "other-m"}}},
+		DefaultModel: "bad1-m",
+		Fallback:     []string{"other-m"},
+		Modes:        map[string]config.Mode{"small": {}},
 	}
 	return New(cfg, usage.Load(filepath.Join(t.TempDir(), "usage.json")), keysrc{})
 }
@@ -264,5 +269,78 @@ func TestAdviceMentionsKeysForRemoteProviders(t *testing.T) {
 	}
 	if strings.Contains(advice(true), "/keys") {
 		t.Fatal("a local server has no keys")
+	}
+}
+
+// The mode is a depth of thinking: whatever mode asks, the same models answer.
+func TestTheModeDoesNotChooseTheModel(t *testing.T) {
+	rt, _ := newRouter(t, `{"models":[]}`, keysrc{"anthropic": {"k"}})
+	rt.SetCatalog(nil) // no background listing: the chain must not change under the test
+	rt.cfg.Modes = map[string]config.Mode{"small": {}, "medium": {}, "hard": {}, "maximum": {}}
+	var first string
+	for _, mode := range []string{"small", "medium", "hard", "maximum", "auto"} {
+		chain, used, err := rt.Resolve(mode, "", false, Hint{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode != "auto" && used != mode {
+			t.Errorf("mode %s resolved as %s", mode, used)
+		}
+		got := strings.Join(chain, " ")
+		if first == "" {
+			first = got
+		}
+		if got != first {
+			t.Errorf("mode %s: models %q, want the same as for the others: %q", mode, got, first)
+		}
+	}
+	if first != "local-small haiku" {
+		t.Errorf("default_model first, then the fallback list: %q", first)
+	}
+}
+
+func TestAutoModePicksTheDepthFromTheTask(t *testing.T) {
+	rt, _ := newRouter(t, `{"models":[]}`, keysrc{"anthropic": {"k"}})
+	rt.SetCatalog(nil) // no background listing: the chain must not change under the test
+	rt.cfg.Modes = map[string]config.Mode{"small": {}, "medium": {}, "hard": {}}
+	for name, tc := range map[string]struct {
+		h    Hint
+		want string
+	}{
+		"a short question": {Hint{Chars: 20}, "small"},
+		"code":             {Hint{Chars: 100, Code: true}, "medium"},
+		"the agent":        {Hint{Chars: 100, Agent: true}, "hard"},
+	} {
+		if _, used, err := rt.Resolve("auto", "", false, tc.h); err != nil || used != tc.want {
+			t.Errorf("%s: %q %v, want %q", name, used, err, tc.want)
+		}
+	}
+}
+
+func TestAChosenModelComesFirstThenTheFallbackList(t *testing.T) {
+	rt, _ := newRouter(t, `{"models":[]}`, keysrc{"anthropic": {"k"}})
+	rt.SetCatalog(nil) // no background listing: the chain must not change under the test
+	chain, _, err := rt.Resolve("small", "haiku", false, Hint{})
+	if err != nil || strings.Join(chain, " ") != "haiku local-small" {
+		t.Errorf("the chosen model, then the fallback list without repeating it: %v %v", chain, err)
+	}
+}
+
+func TestResolveExactNeverSubstitutesAModel(t *testing.T) {
+	rt, _ := newRouter(t, `{"models":[]}`, keysrc{})
+	rt.SetCatalog(nil) // no background listing: the chain must not change under the test
+	// haiku has no key, and the fallback list would skip it: the gateway reports the problem instead
+	if chain, err := rt.ResolveExact("haiku"); err != nil || len(chain) != 1 || chain[0] != "haiku" {
+		t.Errorf("exact: %v %v", chain, err)
+	}
+	if chain, err := rt.ResolveExact(""); err != nil || chain[0] != "local-small" {
+		t.Errorf("an empty name is default_model: %v %v", chain, err)
+	}
+	var unknown *UnknownModelError
+	if _, err := rt.ResolveExact("nope/x"); !errors.As(err, &unknown) || unknown.Model != "nope/x" {
+		t.Errorf("an unknown model: %v", err)
+	}
+	if !rt.ProviderReady("ollama") || rt.ProviderReady("anthropic") {
+		t.Error("a local provider is ready; one that needs a key and has none is not")
 	}
 }

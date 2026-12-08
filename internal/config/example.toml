@@ -3,7 +3,9 @@
 # which opens a page in your browser. Keys are saved to keys.json and persist between sessions.
 
 listen = "127.0.0.1:8787"     # backend address (also the OpenAI-compatible gateway at /v1)
-default_mode = "small"        # small | medium | hard | maximum
+default_mode = "medium"       # how deeply the model thinks: small | medium | hard | maximum (see "modes" below)
+default_model = "local-small" # the model Relay's own interface uses when you do not choose one (/models)
+fallback = ["haiku", "gemini-flash"]  # tried in order when it fails: no key, a limit, a server error
 # workspace = "/path/to/project"  # by default the agent works in the folder where relay was started
 
 # ---------------------------------------------------------------- providers
@@ -11,7 +13,7 @@ default_mode = "small"        # small | medium | hard | maximum
 #                    vLLM, OpenAI, OpenRouter, Gemini (via /v1beta/openai), Grok, DeepSeek
 # kind = "anthropic" Anthropic Messages API
 # You can add several keys per provider: on a rate limit Relay moves to the next key,
-# and when keys run out, to the next model of the mode.
+# and when keys run out, to the next model of the "fallback" list.
 # Providers without any key are skipped silently, so you only need keys for the ones you use.
 # api_key_env (optional): also read keys from environment variables,
 #                    e.g. api_key_env = ["ANTHROPIC_API_KEY"].
@@ -24,7 +26,7 @@ default_mode = "small"        # small | medium | hard | maximum
 # The list shows the model makers' own APIs first (Anthropic, OpenAI, Gemini, Grok,
 # DeepSeek), then the rest (Ollama, llama.cpp, OpenRouter, ...). Providers that have no
 # key, refuse the key, or are not running contribute no models.
-# The [[models]] section is only for short names, prices, and the mode chains.
+# The [[models]] section is only for short names, prices, context sizes, and for default_model / fallback.
 # discover = "none" turns the model search off for a provider
 # (other values: ollama | gemini | anthropic | openai; by default it is guessed from base_url).
 
@@ -102,7 +104,6 @@ base_url = "https://openrouter.ai/api/v1"
 id = "local-small"
 provider = "ollama"
 model = "qwen2.5-coder:7b"
-tier = "small"
 tools = true
 context = 32768
 # max_output = 4096
@@ -111,7 +112,6 @@ context = 32768
 id = "haiku"
 provider = "anthropic"
 model = "claude-haiku-5-5"
-tier = "small"
 tools = true
 context = 200000
 
@@ -119,7 +119,6 @@ context = 200000
 id = "sonnet"
 provider = "anthropic"
 model = "claude-sonnet-5-5"
-tier = "medium"
 tools = true
 context = 200000
 
@@ -127,7 +126,6 @@ context = 200000
 id = "opus"
 provider = "anthropic"
 model = "claude-opus-5-5"
-tier = "hard"
 tools = true
 context = 200000
 
@@ -135,7 +133,6 @@ context = 200000
 id = "gpt"
 provider = "openai"
 model = "gpt-5.5"
-tier = "hard"
 tools = true
 context = 200000
 
@@ -143,7 +140,6 @@ context = 200000
 id = "gemini-flash"
 provider = "gemini"
 model = "gemini-3.5-flash"
-tier = "small"
 tools = true
 context = 200000
 
@@ -151,32 +147,34 @@ context = 200000
 id = "openrouter-auto"
 provider = "openrouter"
 model = "openrouter/auto"
-tier = "medium"
 tools = true
 context = 128000
 
 # ------------------------------------------------------------------- modes
-# A mode defines the UI/mascot color and the model chain: if the first model is
-# unavailable (rate limit, server error, no key), the next one is used.
+# A mode is how deeply the model thinks, not which model answers. small: quick answers with little
+# reasoning; medium: balanced; hard: careful reasoning; maximum: as much reasoning as the model allows
+# and a check of the result. The mode changes the reasoning level asked from the provider
+# (reasoning_effort, for models that have it), the instruction to the model, and the budget of
+# steps of the agent (max_steps). Switch it with ctrl+t or /mode. The model is chosen separately
+# (/models, default_model above).
+# Modes are a feature of Relay's own interface. Other programs (OpenCode, Claude Code, Aider, ...)
+# reach your models through the gateway: they choose a model by its id and Relay only passes the
+# request to it, so modes and the fallback list do not apply to them.
 
 [modes.small]
-models = ["local-small", "haiku", "gemini-flash"]
 max_steps = 10
 
 [modes.medium]
-models = ["sonnet", "gpt", "gemini-flash", "openrouter-auto", "haiku"]
 max_steps = 16
 
 [modes.hard]
-models = ["opus", "gpt", "sonnet", "gemini-flash"]
 max_steps = 24
 
 [modes.maximum]
-models = ["opus", "gpt", "sonnet", "gemini-flash"]
 max_steps = 40
 
-# Ultra-Coding (/mode ultracode, agent only) needs no [modes.ultra]: when the user does not choose a
-# model, it uses the chain of "hard" with more steps. Write [modes.ultra] to set your own.
+# Ultra-Coding (/mode ultracode, agent only) needs no [modes.ultra]: it works like "maximum" with
+# more steps. Write [modes.ultra] to set your own budget.
 
 # ------------------------------------------------------------- Ultra-Coding
 # /mode ultracode confirm (with the agent on) lets the model you chose lead a team of other models.

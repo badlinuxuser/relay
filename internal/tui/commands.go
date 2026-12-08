@@ -17,13 +17,13 @@ import (
 
 // helpText is shown only when the help page cannot be opened in a browser.
 const helpText = `Relay help is a web page: run /help to open it, or open <backend address>/ui/help.
-Quick reference: /models pick a model · /mode small|medium|hard|maximum|ultracode · /agent on|off · /keys API keys · /connections OAuth connections
+Quick reference: /models pick a model · /mode small|medium|hard|maximum|ultracode (how deeply the model thinks) · /agent on|off · /keys API keys · /connections OAuth connections
 /preset <name>|none · /compare <model> <model> <text> · /new · /sessions · /load <id> · /clear · /quit
 Ultra-Coding: /mode ultracode (or the ULTRA-CODE button under an answer): confirm with a button, choose 2 to 8 models and each model with buttons · /agents manages the team (alias: /team)
 Buttons under an answer: Writing the tools or skills · ULTRA-CODE (click, or alt+1 / alt+2; off in /settings)
 Servers: /ollama · /llamacpp <model.gguf | folder | org/repo | URL> [flags] · /stop (pick what to stop)
 Settings: /settings (page) · /thoughts on|off · /mouse on|off · f2 or /select (select and copy text) · /copy (last answer)
-Keys: ctrl+t mode · ctrl+a agent · ctrl+n new session · esc stop · pgup/pgdn or shift+↑↓ or mouse wheel scroll · ctrl+c quit`
+Keys: ctrl+t depth of thinking (mode) · ctrl+a agent · ctrl+n new session · esc stop · pgup/pgdn or shift+↑↓ or mouse wheel scroll · ctrl+c quit`
 
 func statusCmd(cl *client.Client) tea.Cmd {
 	return func() tea.Msg {

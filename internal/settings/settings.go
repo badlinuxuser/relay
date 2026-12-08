@@ -12,6 +12,13 @@ import (
 )
 
 // Settings is what the /settings page edits. The zero value is not the default: use Default().
+type SidebarSections struct {
+	Mascot     bool `json:"mascot"`
+	Overview   bool `json:"overview"`
+	Processes  bool `json:"processes"`
+	Extensions bool `json:"extensions"`
+}
+
 type Settings struct {
 	// Chat
 	ShowThoughts bool   `json:"show_thoughts"` // show the model's reasoning, set apart from the answer
@@ -26,10 +33,11 @@ type Settings struct {
 	SuggestTools bool `json:"suggest_tools"`
 
 	// Interface
-	Sidebar   string `json:"sidebar"`    // auto | hidden
-	Mascot    bool   `json:"mascot"`     // draw the mascot in the side panel
-	TextWidth int    `json:"text_width"` // 0 = the whole width, otherwise wrap the chat at this many columns
-	Mouse     bool   `json:"mouse"`      // the interface takes the mouse (clicks, wheel). Off: you can select and copy text freely
+	Sidebar         string          `json:"sidebar"`          // auto | hidden
+	SidebarSections SidebarSections `json:"sidebar_sections"` // visibility of individual sidebar blocks
+	Mascot          bool            `json:"mascot"`           // draw the mascot in the side panel
+	TextWidth       int             `json:"text_width"`       // 0 = the whole width, otherwise wrap the chat at this many columns
+	Mouse           bool            `json:"mouse"`            // the interface takes the mouse (clicks, wheel). Off: you can select and copy text freely
 
 	// Launcher
 	DefaultMode string            `json:"default_mode"` // "" = the one from config.toml
@@ -40,16 +48,17 @@ type Settings struct {
 
 func Default() Settings {
 	return Settings{
-		ShowThoughts: true,
-		StreamSpeed:  "normal",
-		BuilderView:  "progress",
-		SuggestTools: true,
-		Suggestions:  true,
-		Sidebar:      "auto",
-		Mascot:       true,
-		Mouse:        true,
-		Autostart:    map[string]bool{},
-		ProcessArgs:  map[string]string{},
+		ShowThoughts:    true,
+		StreamSpeed:     "normal",
+		BuilderView:     "progress",
+		SuggestTools:    true,
+		Suggestions:     true,
+		Sidebar:         "auto",
+		SidebarSections: SidebarSections{Mascot: true, Overview: true, Processes: true, Extensions: true},
+		Mascot:          true,
+		Mouse:           true,
+		Autostart:       map[string]bool{},
+		ProcessArgs:     map[string]string{},
 	}
 }
 

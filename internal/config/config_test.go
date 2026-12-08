@@ -263,3 +263,109 @@ models = []
 		t.Errorf("example processes: %v", n)
 	}
 }
+
+func TestEffortFollowsTheDepthOfThinking(t *testing.T) {
+	for mode, want := range map[string]string{"small": "low", "medium": "medium", "hard": "high", "maximum": "high", "ultra": "high", "": "", "nope": ""} {
+		if got := EffortFor(mode); got != want {
+			t.Errorf("EffortFor(%q) = %q, want %q", mode, got, want)
+		}
+	}
+}
+
+func TestExampleConfigSeparatesModelFromDepth(t *testing.T) {
+	c, err := Load(write(t, ExampleTOML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DefaultModel != "local-small" || len(c.Fallback) != 2 || c.Fallback[0] != "haiku" {
+		t.Errorf("default_model %q fallback %v", c.DefaultModel, c.Fallback)
+	}
+	for _, name := range ValidModes {
+		md, ok := c.Modes[name]
+		if !ok || len(md.Models) != 0 || md.MaxSteps <= 0 {
+			t.Errorf("mode %s is a depth with a step budget and no models: %+v", name, md)
+		}
+	}
+	if c.Modes["small"].MaxSteps >= c.Modes["maximum"].MaxSteps {
+		t.Error("a deeper mode gets a bigger budget of steps")
+	}
+	if c.Modes[ModeUltra].MaxSteps < 40 || len(c.Modes[ModeUltra].Models) != 0 {
+		t.Errorf("ultra: %+v", c.Modes[ModeUltra])
+	}
+}
+
+// In 0.4.x a mode was a chain of models. Such a file still works: the chain of the default
+// mode becomes default_model and fallback.
+func TestOldModeChainsBecomeDefaultModelAndFallback(t *testing.T) {
+	c, err := Load(write(t, `
+default_mode = "medium"
+[[providers]]
+name = "ollama"
+kind = "openai"
+base_url = "http://127.0.0.1:11434/v1"
+[[models]]
+id = "a"
+provider = "ollama"
+model = "a"
+[[models]]
+id = "b"
+provider = "ollama"
+model = "b"
+[[models]]
+id = "c"
+provider = "ollama"
+model = "c"
+[modes.small]
+models = ["c"]
+[modes.medium]
+models = ["a", "b", "c"]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DefaultModel != "a" || len(c.Fallback) != 2 || c.Fallback[0] != "b" || c.Fallback[1] != "c" {
+		t.Errorf("default_model %q fallback %v", c.DefaultModel, c.Fallback)
+	}
+	// what the user wrote in the new fields wins
+	c, err = Load(write(t, `
+default_model = "ollama/x:1b"
+fallback = []
+[[providers]]
+name = "ollama"
+kind = "openai"
+base_url = "http://127.0.0.1:11434/v1"
+[modes.small]
+models = ["a"]
+[[models]]
+id = "a"
+provider = "ollama"
+model = "a"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.DefaultModel != "ollama/x:1b" || len(c.Fallback) != 0 {
+		t.Errorf("new fields: %q %v", c.DefaultModel, c.Fallback)
+	}
+}
+
+func TestUnknownDefaultModelOrFallbackIsAnError(t *testing.T) {
+	base := `[[providers]]
+name = "ollama"
+kind = "openai"
+base_url = "http://127.0.0.1:11434/v1"
+[modes.small]
+max_steps = 5
+`
+	for name, head := range map[string]string{
+		"default_model": `default_model = "nope/x"` + "\n",
+		"fallback":      `fallback = ["nope/x"]` + "\n",
+	} {
+		if _, err := Load(write(t, head+base)); err == nil {
+			t.Errorf("%s: an unknown model must be reported", name)
+		}
+	}
+	if _, err := Load(write(t, `default_model = "ollama/granite4.1:3b"`+"\n"+base)); err != nil {
+		t.Errorf("provider/model of a configured provider is a known model: %v", err)
+	}
+}

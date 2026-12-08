@@ -15,8 +15,27 @@ import (
 //go:embed example.toml
 var ExampleTOML string
 
-// ValidModes это режимы, известные интерфейсу (от них зависит цветовая тема).
+// ValidModes are the modes the interface knows (the colour theme depends on them). A mode is how deeply
+// the model thinks, not which model answers: see EffortFor. Relay's own interface uses it; programs that
+// reach models through the gateway choose a model and do not see modes.
 var ValidModes = []string{"small", "medium", "hard", "maximum"}
+
+// EffortFor is how hard the model is asked to think in a mode: small answers quickly with little
+// reasoning, medium is balanced, hard and maximum reason as much as the model allows (maximum also
+// gets the longest budget of steps and asks the agent to check its work). The level goes to
+// providers that have such a setting (reasoning_effort); for the others the mode still changes the
+// instruction to the model and the budget of steps.
+func EffortFor(mode string) string {
+	switch mode {
+	case "small":
+		return "low"
+	case "medium":
+		return "medium"
+	case "hard", "maximum", ModeUltra:
+		return "high"
+	}
+	return ""
+}
 
 // ModeUltra is Ultra-Coding. It is not in ValidModes on purpose: the interface cycles through
 // ValidModes with ctrl+t, and Ultra-Coding is switched on only with /mode (and only with the agent).
@@ -123,7 +142,7 @@ type Model struct {
 	ID       string  `toml:"id"`
 	Provider string  `toml:"provider"`
 	Name     string  `toml:"model"`
-	Tier     string  `toml:"tier"`
+	Tier     string  `toml:"tier"` // not used any more (a mode is a depth of thinking, not a class of models); still read
 	PriceIn  float64 `toml:"price_in"`
 	PriceOut float64 `toml:"price_out"`
 	Context  int     `toml:"context"`
@@ -133,6 +152,9 @@ type Model struct {
 	Tools     bool `toml:"tools"`
 }
 
+// Mode is a depth of thinking (small, medium, hard, maximum, ultra). MaxSteps is the budget of steps of
+// the agent. Models is the old meaning of a mode (a chain of models); it is only read from config files
+// of version 0.4.x, see migrateModels, and nothing else uses it.
 type Mode struct {
 	Models   []string `toml:"models"`
 	MaxSteps int      `toml:"max_steps"`
@@ -171,6 +193,13 @@ type Config struct {
 	MCP         []MCPServer     `toml:"mcp"`
 	Presets     []Preset        `toml:"presets"`
 	Ultra       Ultra           `toml:"ultra"`
+
+	// DefaultMode is the depth of thinking of a new session. DefaultModel is the model Relay's own
+	// interface uses when none is chosen; Fallback are the models tried in order when it fails (no key,
+	// a limit, a server error). Both are model ids ("sonnet", "ollama/granite4.1:3b"). The gateway for
+	// other programs uses neither: there the program names the model and no other one takes its place.
+	DefaultModel string   `toml:"default_model"`
+	Fallback     []string `toml:"fallback"`
 }
 
 // Home возвращает каталог данных Relay: $RELAY_HOME или <UserConfigDir>/relay.
@@ -223,12 +252,12 @@ func (c *Config) validate() error {
 		c.Modes = map[string]Mode{}
 	}
 	c.Ultra.fill()
-	// Ultra-Coding needs no entry in config.toml: it uses the models of hard (or maximum, medium, small) and
-	// gives the leader more steps. A [modes.ultra] section overrides this.
+	// Ultra-Coding needs no entry in config.toml: it takes the budget of maximum (or hard, medium, small)
+	// and gives the leader more steps. A [modes.ultra] section overrides this.
 	if _, ok := c.Modes[ModeUltra]; !ok {
-		for _, from := range []string{"hard", "maximum", "medium", "small"} {
+		for _, from := range []string{"maximum", "hard", "medium", "small"} {
 			if md, ok := c.Modes[from]; ok {
-				c.Modes[ModeUltra] = Mode{Models: append([]string(nil), md.Models...), MaxSteps: max(md.MaxSteps, 40)}
+				c.Modes[ModeUltra] = Mode{MaxSteps: max(md.MaxSteps, 40)}
 				break
 			}
 		}
@@ -288,7 +317,38 @@ func (c *Config) validate() error {
 	if _, ok := c.Modes[c.DefaultMode]; !ok {
 		return fmt.Errorf("default_mode %q is not configured", c.DefaultMode)
 	}
+	c.migrateModels()
+	if c.DefaultModel != "" {
+		if _, ok := c.ModelByID(c.DefaultModel); !ok {
+			return fmt.Errorf("default_model: unknown model %q", c.DefaultModel)
+		}
+	}
+	for _, id := range c.Fallback {
+		if _, ok := c.ModelByID(id); !ok {
+			return fmt.Errorf("fallback: unknown model %q", id)
+		}
+	}
 	return nil
+}
+
+// migrateModels keeps the config files of 0.4.x working. There a mode was a chain of models; now a mode
+// is the depth of thinking, and the models are default_model and fallback. When they are not set, they are
+// taken from the chain of the default mode (or of the first mode that has one).
+func (c *Config) migrateModels() {
+	if c.DefaultModel != "" {
+		return
+	}
+	for _, name := range append([]string{c.DefaultMode}, ValidModes...) {
+		md, ok := c.Modes[name]
+		if !ok || len(md.Models) == 0 {
+			continue
+		}
+		c.DefaultModel = md.Models[0]
+		if c.Fallback == nil {
+			c.Fallback = append([]string(nil), md.Models[1:]...)
+		}
+		return
+	}
 }
 
 // addImplicitProviders keeps old config files working: config.toml is created once

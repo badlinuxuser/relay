@@ -138,11 +138,11 @@ func TestApprovalRowsAreClickable(t *testing.T) {
 
 func TestApprovalKeysGoThroughHandleKey(t *testing.T) {
 	m := approvalModel()
-	next, cmd := m.handleKey(tea.KeyMsg{S: "x"})
+	next, cmd := m.handleKey(keyS("x"))
 	if cmd != nil || next.(model).approval == nil {
 		t.Error("other keys do nothing")
 	}
-	next, cmd = m.handleKey(tea.KeyMsg{S: "y"})
+	next, cmd = m.handleKey(keyS("y"))
 	if cmd == nil || next.(model).approval != nil {
 		t.Error("y allows")
 	}
@@ -232,12 +232,12 @@ func TestMascotFitsWithProcessesBlock(t *testing.T) {
 
 func TestApprovalInstructionChoiceOpensEditableInput(t *testing.T) {
 	m := approvalModel()
-	next, cmd := m.handleKey(tea.KeyMsg{S: "i"})
+	next, cmd := m.handleKey(keyS("i"))
 	got := next.(model)
 	if cmd != nil || !got.approvalCompose || got.approval == nil {
 		t.Fatalf("instruction choice should keep approval pending and open input: compose=%v approval=%v cmd=%v", got.approvalCompose, got.approval, cmd)
 	}
-	next, cmd = got.handleKey(tea.KeyMsg{S: "Use the GitHub connector instead"})
+	next, cmd = got.handleKey(keyS("Use the GitHub connector instead"))
 	got = next.(model)
 	if cmd != nil || got.input.Value() != "Use the GitHub connector instead" {
 		t.Fatal("instruction should be editable")

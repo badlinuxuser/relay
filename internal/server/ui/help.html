@@ -109,6 +109,12 @@ footer{grid-column:1/-1;color:var(--dim);font-size:13px;border-top:1px solid var
 
 <section id="new">
 <h2>What's new</h2>
+<h3>0.5.0</h3>
+<ul>
+  <li><b>Modes are the depth of thinking.</b> <code>small</code> thinks little and answers fast, <code>maximum</code> reasons as much as the model allows. A mode no longer picks the model: choose it with <code>/models</code> or <code>default_model</code> in <code>config.toml</code>. See <a href="#modes">Modes</a>.</li>
+  <li><b>Relay as a bridge for other programs.</b> OpenCode, Claude Code, Aider, Continue, Zed and others use your models, local or by key, through the gateway and choose the model themselves. Relay adds no modes, tools or substitutions there. See <a href="#gateway">OpenAI-compatible API</a> and the end of this page.</li>
+  <li><b>Markdown</b> in answers and thoughts; <b>↑ ↓</b> move the cursor across the lines of a long message in the input.</li>
+</ul>
 <h3>0.4.1</h3>
 <ul>
   <li><b>Ultra-Coding</b> (<code>/mode ultra</code> or the ULTRA-CODE button): the model you chose leads a team of 2 to 8 models that you choose yourself, with buttons. A smooth colour transition when it is switched on; no burst animation. See <a href="#ultra">Ultra-Coding</a>.</li>
@@ -208,7 +214,7 @@ footer{grid-column:1/-1;color:var(--dim);font-size:13px;border-top:1px solid var
   <li><b>Order.</b> The model makers' own APIs come first (Anthropic, OpenAI, Gemini, Grok, DeepSeek), then everything else: Ollama, Ollama cloud, llama.cpp, OpenRouter, and so on.</li>
   <li><b>Only what you can use.</b> A provider without a key, with a key it refuses, or a local server that is not running adds nothing to the list. Errors are not shown in the terminal: open <code>/keys</code> to see them next to the provider.</li>
   <li><b>Fresh.</b> The list is cached for a minute. Adding or deleting a key refreshes it at once, so after <code>/keys</code> just type <code>/models</code> again.</li>
-  <li><b><code>auto</code></b> (the first line) means "no fixed model": the current <a href="#modes">mode</a> picks from its chain.</li>
+  <li><b><code>auto</code></b> (the first line) means "no fixed model": Relay uses its default model (<code>default_model</code>) and, if that fails, the <code>fallback</code> list.</li>
 </ul>
 
 <h3>Good to know</h3>
@@ -221,17 +227,18 @@ footer{grid-column:1/-1;color:var(--dim);font-size:13px;border-top:1px solid var
 </section>
 
 <section id="modes">
-<h2>Modes</h2>
-<p>A mode is a colour theme plus a <b>chain of models</b>: Relay tries the first model; if it is out of quota, has no key or fails, it moves to the next one.</p>
+<h2>Modes: how deeply the model thinks</h2>
+<p>A mode is <b>how deeply the model thinks</b>, plus a colour theme. It does not choose the model: that is <code>/models</code> (or <code>default_model</code>). Modes work in Relay's own interface only.</p>
 <div class="tablewrap"><table>
-<tr><th>Mode</th><th>Colour</th><th>Meant for</th></tr>
-<tr><td><code>small</code></td><td>green</td><td>Quick questions, local and cheap models. Starts with your local Ollama models.</td></tr>
-<tr><td><code>medium</code></td><td>purple</td><td>Everyday coding and writing with a stronger cloud model.</td></tr>
-<tr><td><code>hard</code></td><td>red</td><td>Difficult tasks; the strongest models first, longer agent runs.</td></tr>
-<tr><td><code>maximum</code></td><td>rainbow</td><td>Same models as hard, the longest agent runs.</td></tr>
+<tr><th>Mode</th><th>Colour</th><th>What it asks of the model</th></tr>
+<tr><td><code>small</code></td><td>green</td><td>Quick answers with little reasoning; the shortest agent runs.</td></tr>
+<tr><td><code>medium</code></td><td>purple</td><td>Balanced: the model's own default.</td></tr>
+<tr><td><code>hard</code></td><td>red</td><td>Careful reasoning; checks its work (build, run, test) before saying it is done.</td></tr>
+<tr><td><code>maximum</code></td><td>rainbow</td><td>As much reasoning as the model allows, a thorough check of the result, the longest agent runs.</td></tr>
 </table></div>
-<p>Switch with <kbd>ctrl</kbd>+<kbd>t</kbd> or <code>/mode</code>. The chains and the agent step limit of each mode are in <code>config.toml</code> (<code>[modes.small]</code> and so on).</p>
-<p>Models of the chain that have no key, or that a local server does not have installed, are skipped quietly. If a local model from the chain is not installed, the models you do have installed take its place.</p>
+<p>Switch with <kbd>ctrl</kbd>+<kbd>t</kbd> or <code>/mode</code>. A mode does three things: it sets the reasoning level sent to providers that have it (<code>reasoning_effort</code>: low, medium, high; a model that does not accept it is asked again without it), adds a short instruction about the depth to the model (works with every model), and sets the number of steps of the agent (<code>max_steps</code> in <code>[modes.small]</code> and so on). Anthropic models get the instruction and the step limit but not the API setting.</p>
+<p>If the chosen model fails (no key, a limit, a server error), Relay tries <code>default_model</code> and then the models of the <code>fallback</code> list of <code>config.toml</code>. Models without a key, or that a local server does not have installed, are skipped quietly; the models you do have installed take the place of a missing local one.</p>
+<p>Programs that use your models through the gateway never see modes, the fallback list, or Relay's tools.</p>
 </section>
 
 <section id="keys">
@@ -313,7 +320,7 @@ relay mcp test files</code></pre>
   <li><b>How many models.</b> Buttons from 2 to 8 members besides the leader; the list stops at the number that your usable models can fill.</li>
   <li><b>Each model.</b> One list for each place in the team: the models that you can use now with their provider and cost (free on this computer, paid, or "price unknown": never guessed). The leader and the models you already chose are not in it.</li>
   <li><b>Colour transition.</b> The previous theme smoothly blends into the stable Ultra palette. There is no burst or extra activation animation.</li>
-  <li><b>Say what to do.</b> From now on every message is a task for the team. The leader (the model you chose, or the first of the <code>hard</code> chain with <code>auto</code>) is strictly the planner, reviewer and integrator: it delegates substantive work to the selected members, checks their answers, resolves contradictions and assembles one final answer. It does not take over a member’s assigned role.</li>
+  <li><b>Say what to do.</b> From now on every message is a task for the team. The leader (the model you chose, or Relay's default model with <code>auto</code>) is strictly the planner, reviewer and integrator: it delegates substantive work to the selected members, checks their answers, resolves contradictions and assembles one final answer. It does not take over a member’s assigned role.</li>
 </ol>
 <p><b>The leader must use the team.</b> If it tries to answer without delegating, Relay gives up to two internal reminders. If it still does not use the team, the request stops; the leader cannot complete it alone.</p>
 <p><b>Quiet coordination.</b> The leader’s plans, intermediate text, tool narration and member transcripts stay internal. You see necessary approvals, one final integrated answer, or a concise failure notice. Team token use and cost remain part of the session totals.</p>
@@ -405,19 +412,22 @@ kind = "openai"
 base_url = "http://127.0.0.1:1234/v1"</code></pre>
 <p>Its card appears on the keys page and its models in <code>/models</code>. Optional fields: <code>api_key_env</code> (read keys from environment variables), <code>headers</code> (extra HTTP headers), <code>discover</code> (<code>"none"</code> turns the model search off for the provider; other values force a search style: <code>ollama</code>, <code>gemini</code>, <code>anthropic</code>, <code>openai</code>), <code>key_from</code> (use the keys of another provider, as <code>ollama-cloud</code> does).</p>
 
-<h3>Give a model a short name, a price, and a place in a mode</h3>
-<pre><code>[[models]]
+<h3>Give a model a short name and a price, and choose the default</h3>
+<pre><code>default_mode = "medium"        # how deeply the model thinks in a new session
+default_model = "local-small"  # the model used when you choose none
+fallback = ["flash"]           # tried in this order when it fails
+
+[[models]]
 id = "flash"                 # short name you can type: /models flash
 provider = "gemini"
 model = "gemini-2.5-flash"   # the provider's own name
-tier = "small"
 tools = true                 # the model can call tools (needed for agent mode)
 price_in = 0.30              # USD per 1M input tokens, for the cost counter
 price_out = 2.50
 
 [modes.small]
-models = ["local-small", "flash"]   # the chain: tried in this order
-max_steps = 10</code></pre>
+max_steps = 10               # the step limit of the agent in this mode</code></pre>
+<p>A <code>config.toml</code> of version 0.4 with <code>models = [...]</code> in the modes keeps working: the chain of the default mode becomes <code>default_model</code> and <code>fallback</code>.</p>
 
 <h3>Other sections</h3>
 <ul>
@@ -431,15 +441,15 @@ max_steps = 10</code></pre>
 
 <section id="gateway">
 <h2>OpenAI-compatible API</h2>
-<p>While Relay is running, other programs can use it as an OpenAI endpoint. They get Relay's routing, key rotation and cost tracking, and you keep all your keys in one place.</p>
-<pre><code># the access token is in the "token" file in the Relay folder
-TOKEN=$(cat ~/.config/relay/token)
+<p>While Relay is running, other programs can use your models through it. Relay is a bridge here: the program picks a model from the list Relay gives it, the request goes to that model and to no other, and the answer comes back. Relay adds no modes, no tools and no substitute model when one fails. Your keys stay in one place and cost tracking keeps working.</p>
+<pre><code># the access token: relay gateway --token (it is the "token" file in the Relay folder)
+TOKEN=$(relay gateway --token)
 
 curl http://127.0.0.1:8787/v1/chat/completions \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"model":"relay-medium","messages":[{"role":"user","content":"Hello"}]}'</code></pre>
-<p>Settings for other tools: base URL <code>http://127.0.0.1:8787/v1</code>, API key = the token.</p>
-<p><code>model</code> can be <code>relay-small</code> / <code>relay-medium</code> / <code>relay-hard</code> / <code>relay-maximum</code> (use that mode's chain), <code>auto</code> (Relay chooses a mode by the size and kind of the request), or any model id from <code>/models</code> such as <code>ollama/granite4.1:3b</code>. <code>GET /v1/models</code> lists them all. Streaming works; tool calls are not supported through this endpoint.</p>
+  -d '{"model":"ollama/granite4.1:3b","messages":[{"role":"user","content":"Hello"}]}'</code></pre>
+<p>Settings for other tools: OpenAI base URL <code>http://127.0.0.1:8787/v1</code> (Anthropic: <code>http://127.0.0.1:8787</code>, <code>/v1/messages</code>), API key = the token. <code>relay gateway</code> prints them with the setup for each popular program.</p>
+<p><code>model</code> is an id from <code>relay models</code> / <code>GET /v1/models</code>, such as <code>ollama/granite4.1:3b</code> or <code>gemini/gemini-2.5-flash</code>, or a short name from <code>[[models]]</code>. The list has only the models that can be used now. The names <code>relay-auto</code>, <code>relay-small</code> and the like do not exist; an unknown name gets <code>404 model_not_found</code>. Streaming and tool calls work: the gateway passes the tool definitions to the model and returns its tool calls to your program, which runs them and sends the results back. Relay itself never runs these tools. A program that sends <code>reasoning_effort</code> sets the depth itself.</p>
 <p class="dim">The full description of the backend API is in <code>docs/PROTOCOL.md</code> in the Relay repository.</p>
 </section>
 
@@ -510,6 +520,22 @@ curl http://127.0.0.1:8787/v1/chat/completions \
 </ul>
 </section>
 
+<section class="card"><h2>Use your models from other programs</h2>
+<p>In every program except Relay's own interface, Relay is a <b>bridge to your models</b>: the program shows your models in its own picker and chooses one, Relay passes the request to exactly that model. Tools, agents, skills and permissions stay the program's own; the modes, the fallback list, Relay's tools and skills and Ultra-Coding exist only in Relay's own interface. <code>relay start &lt;command&gt;</code> starts the backend if needed and then the program, with the gateway address and the local access token.</p>
+<pre>relay models                       # what a program can use
+relay gateway                      # address, key and setup for each program
+relay start opencode
+relay start openclaw --configure   # once
+relay start openclaw
+relay start aider
+relay start claude --model gemini/gemini-2.5-flash</pre>
+<p><b>Ten programs have a described setup</b>, none checked against a real installation: OpenCode, OpenClaw, Aider, Claude Code (experimental) with <code>relay start</code>; Continue, Cline, Roo Code, Zed, Open WebUI, LibreChat with <code>relay gateway &lt;name&gt;</code>. Any other program that accepts an OpenAI-compatible (or Anthropic) base URL and a key works the same way. Not supported: Codex CLI (needs the Responses API), clients with only Ollama's own protocol, Gemini CLI, GitHub Copilot, cloud-based editors such as Cursor (they cannot reach 127.0.0.1).</p>
+<ul>
+<li><b>OpenCode</b> gets the provider <code>relay</code>, with every model, in the <code>OPENCODE_CONFIG_CONTENT</code> variable of its own process. Your OpenCode config files and its default model are never changed. Choose the model in OpenCode.</li>
+<li><b>OpenClaw</b> needs the provider in <code>~/.openclaw/openclaw.json</code> (or <code>OPENCLAW_CONFIG_PATH</code>). <code>--configure</code> adds only the provider <code>relay</code>, keeps all other settings and saves a copy of the old file first. A config with comments (JSON5) is not rewritten: Relay prints what to add by hand. The file then contains the Relay token: keep it private.</li>
+<li><b>Any other command</b> (<code>relay start python script.py</code>) runs as it is with the address and key in the standard OpenAI and Anthropic environment variables. Aider also gets <code>--model openai/&lt;model&gt;</code>; Claude Code gets the default model for every kind of request, or the one you give with <code>--model</code>.</li>
+</ul>
+<p>Requirements: the program is installed and in <code>PATH</code>; Relay has a model it can use. Common errors: <i>not installed or not in PATH</i> (install it); <i>has no model to offer</i> (add a key with <code>relay keys</code> or start a local server); <i>401</i> (an old token: start through <code>relay start</code>); <i>404 model_not_found</i> (use an id from <code>relay models</code>); <i>503 no key</i> (<code>relay keys</code>); <i>429</i> (a provider limit: wait or choose another model). The same text is in <code>relay help start</code>.</p></section>
 </main>
 <footer>Relay · Faster. Closer. Together. · This page is served by your own Relay service and works offline.</footer>
 </div>

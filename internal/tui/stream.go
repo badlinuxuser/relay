@@ -130,7 +130,7 @@ func renderThought(e entry, w int, st styles, done bool) []string {
 	if len(txt) > 3000 { // only the last lines are shown: do not wrap what nobody sees
 		txt, cutEarlier = strings.ToValidUTF8(txt[len(txt)-3000:], ""), true
 	}
-	lines := wrapText(txt, body)
+	lines := renderMarkdown(txt, body, st.dim, true, st) // drawn lines: the colours are in them
 	label := "thinking"
 	if e.team && e.model != "" { // Ultra-Coding: which model is thinking
 		label += " · " + e.model
@@ -148,7 +148,7 @@ func renderThought(e entry, w int, st styles, done bool) []string {
 		}
 	}
 	for _, l := range lines {
-		out = append(out, st.soft.Render("┊ ")+st.dim.Render(l))
+		out = append(out, st.soft.Render("┊ ")+l)
 	}
 	return out
 }

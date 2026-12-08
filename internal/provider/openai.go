@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // OpenAI работает с любым сервером, совместимым с /chat/completions.
@@ -18,6 +20,8 @@ type OpenAI struct {
 	keys    *Keys
 	headers map[string]string
 	http    *http.Client
+	// noEffort holds the models that refused reasoning_effort: it is not sent to them again.
+	noEffort sync.Map
 }
 
 func NewOpenAI(name, baseURL string, keys *Keys, headers map[string]string) *OpenAI {
@@ -115,6 +119,9 @@ func (c *OpenAI) buildBody(req Request) ([]byte, error) {
 	if req.Temperature != nil {
 		body["temperature"] = *req.Temperature
 	}
+	if req.Effort != "" && !c.refusesEffort(req.Model) {
+		body["reasoning_effort"] = req.Effort
+	}
 	if len(req.Tools) > 0 {
 		tools := make([]map[string]any, 0, len(req.Tools))
 		for _, t := range req.Tools {
@@ -136,7 +143,34 @@ func (c *OpenAI) buildBody(req Request) ([]byte, error) {
 	return json.Marshal(body)
 }
 
+func (c *OpenAI) refusesEffort(model string) bool {
+	_, no := c.noEffort.Load(model)
+	return no
+}
+
+// refusedEffort: the server answered 400 or 422 and names the reasoning setting as the reason.
+func refusedEffort(err error) bool {
+	var pe *Error
+	if !errors.As(err, &pe) || (pe.Status != http.StatusBadRequest && pe.Status != http.StatusUnprocessableEntity) {
+		return false
+	}
+	msg := strings.ToLower(pe.Msg)
+	return strings.Contains(msg, "reasoning") || strings.Contains(msg, "effort") || strings.Contains(msg, "think")
+}
+
+// Stream asks for the depth of reasoning the request names. Not every model has that setting: one that
+// refuses it is asked again without it, once, and not asked with it again. Nothing has been sent to the
+// caller when the server refuses, so the second try cannot repeat anything.
 func (c *OpenAI) Stream(ctx context.Context, req Request, emit func(Event) error) error {
+	err := c.stream(ctx, req, emit)
+	if req.Effort != "" && !c.refusesEffort(req.Model) && refusedEffort(err) {
+		c.noEffort.Store(req.Model, true)
+		return c.stream(ctx, req, emit)
+	}
+	return err
+}
+
+func (c *OpenAI) stream(ctx context.Context, req Request, emit func(Event) error) error {
 	body, err := c.buildBody(req)
 	if err != nil {
 		return err

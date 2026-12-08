@@ -220,7 +220,10 @@ func (s *Server) Handler() http.Handler {
 		http.Redirect(w, r, "/ui/keys", http.StatusFound)
 	})
 	mux.HandleFunc("GET /v1/models", s.handleGatewayModels)
+	mux.HandleFunc("GET /v1/models/{id...}", s.handleGatewayModel)
 	mux.HandleFunc("POST /v1/chat/completions", s.handleGatewayChat)
+	mux.HandleFunc("POST /v1/messages", s.handleAnthropicMessages)
+	mux.HandleFunc("POST /v1/messages/count_tokens", s.handleAnthropicCount)
 	return s.auth(mux)
 }
 
@@ -260,7 +263,16 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if strings.HasPrefix(p, "/v1/") && gwCORS(w, r) {
+			return
+		}
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if tok == "" { // Anthropic-style and Azure-style clients send the key in their own headers
+			tok = r.Header.Get("x-api-key")
+		}
+		if tok == "" {
+			tok = r.Header.Get("api-key")
+		}
 		if subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) != 1 {
 			httpErr(w, 401, "unauthorized: pass the token from daemon.json as a Bearer token")
 			return
@@ -348,12 +360,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, name := range config.ValidModes {
 		if md, ok := s.cfg.Modes[name]; ok {
-			mi := proto.ModeInfo{Name: name, Models: md.Models}
-			if chain, _, err := s.router.Resolve(name, "", false, router.Hint{}); err == nil {
-				mi.Effective = chain
-			}
-			st.Modes = append(st.Modes, mi)
+			st.Modes = append(st.Modes, proto.ModeInfo{Name: name, Effort: config.EffortFor(name), MaxSteps: md.MaxSteps})
 		}
+	}
+	if chain, _, err := s.router.Resolve(s.defaultMode(), "", false, router.Hint{}); err == nil {
+		st.DefaultModel, st.DefaultChain = chain[0], chain
 	}
 	for _, m := range s.cfg.Models {
 		st.Models = append(st.Models, proto.ModelInfo{
