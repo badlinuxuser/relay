@@ -95,26 +95,55 @@ jobs:
       - name: Install zip
         run: sudo apt-get update && sudo apt-get install -y zip
 
-      - name: Create archives
+      - name: Prepare release package with scripts and docs
         run: |
           cd dist
+          
+          # Create release package directory
+          RELEASE_NAME="relay-${GITHUB_REF_NAME#v}"
+          mkdir -p "$RELEASE_NAME"
+          
+          # Move binaries
           for file in relay-*; do
-            if [[ "$file" == *.exe ]]; then
-              # Windows -> zip
-              zip "${file}.zip" "$file"
-            else
-              # Linux/macOS -> tar.gz
-              tar -czf "${file}.tar.gz" "$file"
+            if [ -f "$file" ]; then
+              mv "$file" "$RELEASE_NAME/"
             fi
-            rm "$file"
           done
-          sha256sum * > checksums.txt
+          
+          # Copy build scripts
+          cp ../../build.sh ../../build.ps1 ../../build-all.sh ../../install.sh "$RELEASE_NAME/" 2>/dev/null || true
+          
+          # Copy documentation
+          cp -r ../../docs "$RELEASE_NAME/" 2>/dev/null || true
+          cp ../../README.md ../../CHANGELOG.md ../../LICENSE ../../SECURITY.md "$RELEASE_NAME/" 2>/dev/null || true
+          
+          # Create archives
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            zip -r "${RELEASE_NAME}.zip" "$RELEASE_NAME"
+          else
+            tar -czf "${RELEASE_NAME}.tar.gz" "$RELEASE_NAME"
+          fi
+          
+          # Also create individual binary archives for backward compatibility
+          for file in "$RELEASE_NAME"/relay-*; do
+            if [ -f "$file" ]; then
+              basename_file=$(basename "$file")
+              if [[ "$basename_file" == *.exe ]]; then
+                zip "${basename_file}.zip" "$file"
+              else
+                tar -czf "${basename_file}.tar.gz" "$file"
+              fi
+            fi
+          done
+          
+          sha256sum *.tar.gz *.zip > checksums.txt 2>/dev/null || sha256sum * > checksums.txt
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/relay-*
+            dist/*.tar.gz
+            dist/*.zip
             dist/checksums.txt
           generate_release_notes: true
           tag_name: ${{ github.ref_name }}
