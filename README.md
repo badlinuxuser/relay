@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.5.0-blue?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.5.1-blue?style=flat-square">
   <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange?style=flat-square">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey?style=flat-square">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-brightgreen?style=flat-square">
@@ -340,7 +340,7 @@ The count is the number of programs with a described setup. **None of them has b
 | OpenCode | `relay start opencode` | OpenAI |
 | OpenClaw | `relay start openclaw --configure` once, then `relay start openclaw` | OpenAI |
 | Aider | `relay start aider` | OpenAI |
-| Claude Code (experimental) | `relay start claude` | Anthropic |
+| Claude Code | `relay start claude [--model <id>]` | Anthropic |
 | Continue (VS Code, JetBrains) | `relay gateway continue` | OpenAI |
 | Cline | `relay gateway cline` | OpenAI |
 | Roo Code | `relay gateway cline` (the same fields) | OpenAI |
@@ -358,7 +358,7 @@ That is 10 programs. Any other program that lets you set an OpenAI-compatible (o
 
 - **OpenCode** gets the provider `relay`, with every model, in the `OPENCODE_CONFIG_CONTENT` variable of its own process. Your OpenCode files are not touched, its default model is not changed, and the token travels in the environment, not in the config text. Choose the model in OpenCode (`/models`).
 - **OpenClaw** needs the provider in its config file (`OPENCLAW_CONFIG_PATH`, else `~/.openclaw/openclaw.json`). `--configure` adds only `models.providers.relay` (and a default model if there is none), keeps everything else and saves `openclaw.json.relay-backup-<time>` first. A config with comments (JSON5) is never rewritten: Relay prints the snippet to add by hand. The file then holds the Relay token, so keep it private. The schema of that file and the screen `openclaw tui` are written from memory.
-- **Aider** gets `--model openai/<model>` unless you pass `--model`. **Claude Code** gets the default model of Relay for every kind of request, or the one you give with `relay start claude --model <id>`.
+- **Aider** gets `--model openai/<model>` unless you pass its own `--model` option (Aider arguments are passed through unchanged). **Claude Code** receives the selected Relay model for all four of its model roles (Default, Opus, Sonnet, Haiku). Claude Code's picker is role-based and does not enumerate Relay's complete catalog; choose any Relay model before launch with `relay start claude --model <id>`. To pass Claude Code's own flags, put them after `--`, e.g. `relay start claude --model ollama/qwen3:8b -- --verbose`. **OpenCode** can use `relay start opencode --model <id>` to set its default model, or `/models` to choose interactively. **OpenClaw** is launched with `relay start openclaw`; run `relay start openclaw --configure` once to add Relay to its config. Use `relay start --list` to see known launchers and gateway models.
 - The same text is in `relay help start`, with the common errors and their fixes.
 
 ## Commands and keys
@@ -460,7 +460,7 @@ Five emotions from a sprite sheet, four colour themes. Sprites are built from `a
 
 ## Status
 
-Relay is **0.5.0**, with the first tagged release in preparation. There is no stable version yet and the project is still in active development, so expect rough edges and occasional breaking changes — but the current build runs its full feature set (providers, agent, MCP/skills, OAuth, UltraCode) without known regressions. Project notes and architecture decisions are in [PROJECT.md](PROJECT.md). Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md). Release history is in [CHANGELOG.md](CHANGELOG.md).
+Relay is **0.5.1**, with the first tagged release in preparation. There is no stable version yet and the project is still in active development, so expect rough edges and occasional breaking changes — but the current build runs its full feature set (providers, agent, MCP/skills, OAuth, UltraCode) without known regressions. Project notes and architecture decisions are in [PROJECT.md](PROJECT.md). Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md). Release history is in [CHANGELOG.md](CHANGELOG.md).
 
 Relay 0.3.0 added the LFI Core foundation: encrypted local OAuth records, Linux Secret Service integration, explicit OAuth consent, PKCE lifecycle, resource-bound MCP credentials, provider profiles, Connections management, and a shared Builder/MCP Broker. Some platform and provider acceptance gates remain open; see [docs/LFI_CORE.md](docs/LFI_CORE.md) and [ADR-0001](docs/ADR-0001-LFI-CORE.md) for the exact protocol target and decisions. Relay 0.4.x added UltraCode: a user-picked team of models led by the model you chose, with a live activity feed, a persistent plan file and shared budget/token limits; see [docs/ULTRA_CODING.md](docs/ULTRA_CODING.md).
 

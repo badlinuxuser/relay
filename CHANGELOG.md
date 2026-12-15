@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1 — Unified launcher start and model selection
+
+- Added `relay start --list` to show known launchers, installation status and the models exposed by the local gateway.
+- Unified supported launchers under `relay start`: OpenCode, Claude Code, Aider and OpenClaw. OpenClaw remains configured once with `relay start openclaw --configure`, then starts with `relay start openclaw`; `relay gateway` remains the separate manual-connection helper.
+- Added Relay-side `--model <id>` selection for Claude Code and OpenCode, validating the ID against `GET /v1/models`. OpenCode receives the selected model as its default; Claude Code maps the selected model to all four role environment variables. Aider continues to accept its own `--model` option after the launcher name.
+- Clarified that Claude Code's four entries (Default, Opus, Sonnet, Haiku) are role slots, not a dynamic list of all gateway models. Any Relay model can be selected before launch with `relay start claude --model <id>`. Claude Code's own CLI arguments go after `--`.
+- Added parser and configuration regression tests for model selection and `--list`.
+- Verification: `gofmt` completed. Go build/tests could not run in this environment because Go 1.24.2 toolchain download is blocked; `go.mod` requires Go 1.24.2.
+
+
 ## 0.5.0 — Relay as a bridge to your models; modes are the depth of thinking
 
 **Changed (read this when upgrading).** A mode used to be a chain of models; it is now **how deeply the model thinks**. The model is chosen separately, and programs other than Relay's own interface see only models.

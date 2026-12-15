@@ -24,7 +24,8 @@ Usage:
   relay mcp ...             MCP servers: list, add, remove, test, trust, connect (relay mcp help)
   relay skill ...           skills: list, add, remove, info, validate (relay skill help)
   relay stop                stop the background backend
-  relay start <command>     run any program through the Relay gateway (relay help start)
+  relay start <command>     run a supported launcher or any program through Relay (relay help start)
+  relay start --list        list known launchers and available models
                              opencode, openclaw, aider, claude, or your own command
   relay gateway [client]    address, key and setup to use your models from any program or app
   relay models              the models a program can use through the gateway

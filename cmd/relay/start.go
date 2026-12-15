@@ -24,6 +24,9 @@ Usage:
   relay start <command> [arguments...]       any program: Aider, Claude Code, your own script, ...
   relay start opencode [-- arguments...]
   relay start openclaw [--configure] [-- arguments...]
+  relay start claude [--model <id>] [-- arguments...]
+  relay start aider [-- arguments...]
+  relay start --list
 
 Relay is a bridge between the program and your models. It starts the backend if it is not running,
 then starts the program so that it talks to the Relay gateway: http://127.0.0.1:<port>/v1 (OpenAI
@@ -44,16 +47,17 @@ web and desktop apps) use "relay gateway": it prints the address, the key and th
 Programs with a preset:
   opencode   OpenCode. Relay passes a provider "relay" with every model in the OPENCODE_CONFIG_CONTENT
              variable of the OpenCode process only. Your OpenCode config files are never changed.
-             Choose the model in OpenCode (/models).
+             Choose the model in OpenCode (/models), or set a default with --model <id>.
   openclaw   OpenClaw (default screen: "openclaw tui"). The provider "relay" has to be in
              OpenClaw's config file (OPENCLAW_CONFIG_PATH, else ~/.openclaw/openclaw.json).
              Run once with --configure: Relay adds the provider, keeps every other setting and
              saves a copy of the old file next to it. The file must be plain JSON; if it has
              comments (JSON5), Relay does not touch it and prints what to add by hand.
   aider      Aider: "--model openai/<model>" is added unless you pass --model.
-  claude     Claude Code (experimental, not tested against a real install): it talks to the Anthropic
-             Messages API of the gateway. Relay names the model it should use (the default one of
-             Relay); choose another with: relay start claude --model <id>.
+  claude     Claude Code: it talks to the Anthropic Messages API of the gateway. Claude Code's own
+             picker has four role slots (Default, Opus, Sonnet, Haiku), not a dynamic model catalog.
+             Relay maps all four slots to the selected Relay model. Choose any gateway model with
+             --model <id>; use -- to pass Claude Code's own --model option unchanged.
 
 Requirements:
   - the program is installed and its command (opencode, openclaw, aider, claude) is in PATH;
@@ -71,6 +75,7 @@ Examples:
   relay start openclaw --configure
   relay start aider
   relay start claude --model gemini/gemini-2.5-flash
+  relay start --list
   relay start python my_script.py
 
 Gateway and access:
@@ -94,16 +99,18 @@ const gatewayProvider = "relay"
 
 // strictLaunchers have options of their own (--configure, --help); the arguments of every other
 // program are passed on untouched.
-var strictLaunchers = map[string]bool{"opencode": true, "openclaw": true}
+var strictLaunchers = map[string]bool{"opencode": true, "openclaw": true, "claude": true}
 
 type startOptions struct {
 	launcher  string
 	configure bool
 	help      bool
+	list      bool
+	model     string
 	args      []string // everything after "--"
 }
 
-// parseStart splits "relay start <launcher> [--configure] [--] args...".
+// parseStart splits Relay options from the launcher's arguments. Launcher arguments go after "--".
 func parseStart(args []string) (startOptions, error) {
 	var o startOptions
 	if len(args) == 0 {
@@ -112,6 +119,10 @@ func parseStart(args []string) (startOptions, error) {
 	}
 	if args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		o.help = true
+		return o, nil
+	}
+	if args[0] == "--list" || args[0] == "-l" {
+		o.list = true
 		return o, nil
 	}
 	o.launcher = args[0]
@@ -123,17 +134,29 @@ func parseStart(args []string) (startOptions, error) {
 		o.args = rest
 		return o, nil
 	}
-	for i, a := range rest {
-		switch a {
-		case "--":
+	for i := 0; i < len(rest); i++ {
+		a := rest[i]
+		switch {
+		case a == "--":
 			o.args = rest[i+1:]
 			return o, nil
-		case "--configure":
+		case a == "--configure":
 			o.configure = true
-		case "--help", "-h":
+		case a == "--model":
+			if i+1 >= len(rest) || rest[i+1] == "--" || strings.HasPrefix(rest[i+1], "-") {
+				return o, fmt.Errorf("--model requires a model id")
+			}
+			i++
+			o.model = rest[i]
+		case strings.HasPrefix(a, "--model="):
+			o.model = strings.TrimPrefix(a, "--model=")
+			if o.model == "" {
+				return o, fmt.Errorf("--model requires a model id")
+			}
+		case a == "--help" || a == "-h":
 			o.help = true
 		default:
-			return o, fmt.Errorf("unknown option %q (arguments for %s go after --)", a, o.launcher)
+			return o, fmt.Errorf("unknown option %q (launcher arguments go after --)", a)
 		}
 	}
 	return o, nil
@@ -148,6 +171,9 @@ func cmdStart(args []string) int {
 	if o.help {
 		fmt.Print(startHelp)
 		return 0
+	}
+	if o.list {
+		return cmdStartList()
 	}
 	if o.configure && o.launcher != "openclaw" {
 		fmt.Fprintln(os.Stderr, "relay start: --configure is for openclaw; opencode needs no changes to its files")
@@ -171,15 +197,30 @@ func cmdStart(args []string) int {
 		return 1
 	}
 
+	selectedModel := models[0].ID
+	if o.model != "" {
+		if !containsGatewayModel(models, o.model) {
+			fmt.Fprintf(os.Stderr, "relay start: model %q is not available; run `relay models` or `relay start --list`\n", o.model)
+			return 2
+		}
+		selectedModel = o.model
+	}
+	if o.model != "" && o.launcher == "openclaw" {
+		fmt.Fprintln(os.Stderr, "relay start: --model for OpenClaw is configured in its own model settings; choose it in OpenClaw or change agents.defaults.model.primary")
+		return 2
+	}
 	var childArgs, env []string
 	switch o.launcher {
 	case "opencode":
-		cfg, err := opencodeConfig(gw, models)
+		cfg, err := opencodeConfigSelected(gw, models, o.model)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "relay start:", err)
 			return 1
 		}
 		childArgs = o.args
+		if o.model != "" {
+			childArgs = append([]string{"--model", "relay/" + o.model}, childArgs...)
+		}
 		env = append(os.Environ(),
 			"OPENCODE_CONFIG_CONTENT="+cfg,
 			"RELAY_GATEWAY_URL="+gw,
@@ -195,8 +236,8 @@ func cmdStart(args []string) int {
 		}
 		env = append(os.Environ(), "RELAY_GATEWAY_URL="+gw, "RELAY_GATEWAY_TOKEN="+cl.Token)
 	default:
-		childArgs = presetArgs(o.launcher, o.args, models[0].ID)
-		env = gatewayEnv(os.Environ(), cl.Base, cl.Token, o.launcher, models[0].ID)
+		childArgs = presetArgs(o.launcher, o.args, selectedModel)
+		env = gatewayEnv(os.Environ(), cl.Base, cl.Token, o.launcher, selectedModel)
 	}
 
 	if cl.Spawned {
@@ -345,6 +386,10 @@ func parseGatewayModels(body []byte) []gwModelInfo {
 // Relay offers (OpenCode's own picker chooses among them; the default model of OpenCode is not touched).
 // The key is read from the environment of the process ({env:...}), so the token is not in the config text.
 func opencodeConfig(gatewayURL string, models []gwModelInfo) (string, error) {
+	return opencodeConfigSelected(gatewayURL, models, "")
+}
+
+func opencodeConfigSelected(gatewayURL string, models []gwModelInfo, selected string) (string, error) {
 	ms := map[string]any{}
 	for _, m := range models {
 		ms[m.ID] = map[string]any{"name": m.ID, "tool_call": true}
@@ -363,8 +408,50 @@ func opencodeConfig(gatewayURL string, models []gwModelInfo) (string, error) {
 			},
 		},
 	}
+	if selected != "" {
+		cfg["model"] = gatewayProvider + "/" + selected
+	}
 	b, err := json.Marshal(cfg)
 	return string(b), err
+}
+
+func containsGatewayModel(models []gwModelInfo, id string) bool {
+	for _, m := range models {
+		if m.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func cmdStartList() int {
+	fmt.Println("Launchers (use: relay start <name>):")
+	for _, name := range []string{"opencode", "claude", "aider", "openclaw"} {
+		if p, err := exec.LookPath(name); err == nil {
+			fmt.Printf("  %-10s installed  %s\n", name, p)
+		} else {
+			fmt.Printf("  %-10s not found in PATH\n", name)
+		}
+	}
+	cl, err := client.Connect(true)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "\nModels unavailable:", err)
+		return 1
+	}
+	models, err := gatewayModels(cl.Base, cl.Token)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "\nModels unavailable:", err)
+		return 1
+	}
+	fmt.Printf("\nModels available through Relay (%d):\n", len(models))
+	for i, m := range models {
+		mark := " "
+		if i == 0 {
+			mark = "*"
+		}
+		fmt.Printf(" %s %s\n", mark, m.ID)
+	}
+	return 0
 }
 
 // ---- OpenClaw ----------------------------------------------------------------

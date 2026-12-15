@@ -21,14 +21,26 @@ func TestParseStart(t *testing.T) {
 	if o, _ := parseStart([]string{"opencode", "--help"}); !o.help {
 		t.Error("--help")
 	}
-	if _, err := parseStart([]string{"opencode", "--model", "x"}); err == nil {
-		t.Error("launcher arguments without -- are an error, not silently passed on")
+	o, err = parseStart([]string{"claude", "--model", "gemini/x"})
+	if err != nil || o.model != "gemini/x" || o.launcher != "claude" {
+		t.Errorf("Claude Relay model option: %+v %v", o, err)
+	}
+	o, err = parseStart([]string{"claude", "--model", "gemini/x", "--", "--verbose"})
+	if err != nil || o.model != "gemini/x" || len(o.args) != 1 || o.args[0] != "--verbose" {
+		t.Errorf("Claude options split: %+v %v", o, err)
+	}
+	o, err = parseStart([]string{"--list"})
+	if err != nil || !o.list {
+		t.Errorf("list option: %+v %v", o, err)
+	}
+	if _, err := parseStart([]string{"claude", "--model"}); err == nil {
+		t.Error("missing model value must fail")
 	}
 }
 
 func TestStartHelpDescribesLaunchersAndProblems(t *testing.T) {
 	for _, want := range []string{"opencode", "openclaw", "--configure", "OPENCODE_CONFIG_CONTENT", "daemon.json",
-		"Examples:", "Common problems:", "relay keys", "Requirements:", "model_not_found", "do not exist any more"} {
+		"Examples:", "Common problems:", "relay keys", "Requirements:", "model_not_found", "do not exist any more", "four role slots", "--list"} {
 		if !strings.Contains(startHelp, want) {
 			t.Errorf("the help of relay start lacks %q", want)
 		}
@@ -73,7 +85,11 @@ func TestOpenCodeConfigListsTheRealModels(t *testing.T) {
 		t.Errorf("model: %+v", m)
 	}
 	if cfg.Model != "" {
-		t.Errorf("the default model of OpenCode is not changed: %q", cfg.Model)
+		t.Errorf("the default model of OpenCode is not changed by default: %q", cfg.Model)
+	}
+	selected, err := opencodeConfigSelected("http://127.0.0.1:8787/v1", testModels(), "gemini/gemini-2.5-flash")
+	if err != nil || !strings.Contains(selected, `"model":"relay/gemini/gemini-2.5-flash"`) {
+		t.Errorf("selected OpenCode model: %s (%v)", selected, err)
 	}
 }
 
