@@ -19,14 +19,6 @@
   <img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black">
 </p>
 
-<p align="center">
-  <img alt="OpenCode" src="https://img.shields.io/badge/OpenCode-supported-5B8DEF?style=for-the-badge">
-  <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-supported-D97757?style=for-the-badge">
-  <img alt="Codex CLI" src="https://img.shields.io/badge/Codex%20CLI-preview-10A37F?style=for-the-badge">
-  <img alt="OpenClaw" src="https://img.shields.io/badge/OpenClaw-supported-16A085?style=for-the-badge">
-  <img alt="Aider" src="https://img.shields.io/badge/Aider-supported-8A63D2?style=for-the-badge">
-</p>
-
 <h1 align="center">Relay</h1>
 
 <p align="center">
@@ -40,7 +32,7 @@
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-brightgreen?style=for-the-badge">
 </p>
 
-**Relay** is a terminal launcher and router for AI models. Local models (Ollama, llama.cpp, LM Studio, vLLM) and cloud APIs (Anthropic, OpenAI, Gemini, Grok, DeepSeek, OpenRouter) live in one interface, with a coding agent that can use MCP tools and an OpenAI-compatible gateway for your own scripts. It is a single Go binary, and nothing leaves your machine unless a provider you picked needs to see it.
+**Relay** is a terminal launcher and router for AI models. Local models (Ollama, llama.cpp, LM Studio, vLLM) and cloud APIs (Anthropic, OpenAI, Gemini, Grok, DeepSeek, OpenRouter) live in one interface, with a coding agent that can use MCP tools. It is a single Go binary, and nothing leaves your machine unless a provider you picked needs to see it. Other programs (OpenCode, Claude Code, Codex CLI, Aider, Zed, ...) can start through Relay and use the models you connected: that is the **launcher and gateway**, described in [RELAY.md](RELAY.md).
 
 > [!WARNING]
 > **Built with AI.** Relay is developed with the help of AI. It is a young project in active development: behaviour and configuration may change between releases, and bugs are likely. Please review the code before you trust it with your API keys, and read every agent command before you confirm it. Bug reports and feedback are very welcome!
@@ -83,17 +75,19 @@ A whole coding team in your terminal: the model you choose becomes the <b>lead</
 
 ---
 
-## Why Relay\n\nRelay is a **workstation**, not only a launcher: provider management, model routing, agent tools, MCP, Skills, OAuth connections, Builder, UltraCode, usage tracking and a local API live in one local-first application. Launcher-specific features, including Claude Code and Codex CLI integrations, are documented separately in [RELAY.md](RELAY.md).
+## Why Relay
+
+Relay is a **workstation**, not only a launcher: provider management, model routing, agent tools, MCP, Skills, OAuth connections, Builder, UltraCode, usage tracking and a local API live in one local-first application. Everything about starting other programs through Relay (Claude Code, Codex CLI, OpenCode, Aider, ...) and about the gateway is in [RELAY.md](RELAY.md).
 
 - **No model names in config files.** Relay asks each provider what you actually have access to and lists it in `/models`.
 - **Four depths of thinking, one keystroke.** `small → medium → hard → maximum`: how deeply the model reasons, from a quick answer to as much reasoning as the model allows, each with its own colour theme. Press `ctrl+t` to switch. The model is chosen separately with `/models`.
-- **A bridge to your models for any program.** OpenCode, Claude Code, Codex CLI, Aider, Continue, Zed and others use the models you connected to Relay, local or by key, through one local gateway. Relay only passes the request to the model the program chose; everything else stays the program's own (see [Using your models from other programs](#using-your-models-from-other-programs)).
+- **A bridge to your models for any program.** OpenCode, Claude Code, Codex CLI, Aider, Continue, Zed and others use the models you connected to Relay, local or by key, through one local gateway: see [RELAY.md](RELAY.md).
 - **Doesn't stop at limits.** When a model fails (a limit, no credit, a server error) Relay offers the next model of the same provider, and tells you if the whole provider is down; several API keys per provider with automatic rotation, token and cost tracking.
 - **Local and cloud side by side.** Start Ollama or llama.cpp from inside Relay with a readiness check, compare answers from several models with one command.
 - **A coding agent with guardrails.** A "model → tool → result" loop with file, search, shell, web and MCP tools. When a missing preference blocks progress, the model can ask a structured question with selectable answers and an optional custom response. Limited to the working folder; writes, shell and MCP always ask first.
 - **Build your own tools.** Ask the agent to connect a service or automate a chore, and it writes the MCP server or skill itself, with your approval.
 - **UltraCode.** A team of 2 to 8 models you pick, led by the model you chose: it plans, delegates, reviews and assembles, with a shared budget.
-- **Your own gateway.** The backend exposes OpenAI Chat Completions, OpenAI Responses and Anthropic Messages APIs, so compatible programs can work through Relay.
+- **Long conversations keep their context.** When a conversation grows too big for the model, Relay saves it to the session's own folder and goes on in a new internal session from a summary; for you it stays one session (see [Long conversations](#long-conversations-the-context-is-kept)).
 - **A mascot.** It reacts to what is happening (tool call, error, answer, long silence) and is repainted by a wave when you change mode.
 
 ## Installation
@@ -206,7 +200,17 @@ Relay never stops servers it did not start. If Ollama was started by its tray ap
 | OpenRouter            | https://openrouter.ai/keys                      |
 | OpenCode (Zen and Go) | https://opencode.ai/auth                        |
 
-For starting third-party coding agents through Relay, see [RELAY.md](RELAY.md).
+OpenCode Zen and OpenCode Go share one card: one key, and their models are listed together under `opencode` (the Go ones marked `go`).
+
+### Starting other programs through Relay
+
+```sh
+relay start opencode      # also: claude, codex, aider, openclaw
+relay start --list        # the known launchers and the models they can use
+relay gateway             # address, key and models, for programs you set up by hand
+```
+
+Relay starts the backend if needed and starts the program so that its requests go through Relay's gateway to the model the program chose. The program keeps its own tools, agents and permissions. The full list of programs, how each one is connected, the API dialects and the limits are in **[RELAY.md](RELAY.md)**.
 
 ## Modes: how deeply the model thinks
 
@@ -239,6 +243,26 @@ Type `/models` and a list opens above the input line (`↑` `↓` select, `tab` 
 - Only what you can use is shown: a provider without a key, with a rejected key, or a server that isn't running adds nothing.
 - `auto` returns the choice to Relay: the default model, then the fallback list.
 - Automatically found models have no price, so their cost shows as $0; tokens are still counted.
+
+## Long conversations: the context is kept
+
+Every model has a window: the most it can read at once. When a conversation grows toward it, Relay does not just drop the oldest messages. It
+
+1. saves the whole earlier transcript to the session's own folder (`<config>/sessions/<id>.tmp/context/segment-001.md`),
+2. asks the model for a summary of it (if the model cannot answer, Relay writes a plain digest itself),
+3. starts a new **internal session** that begins with that summary, your latest request and the newest messages, and carries on.
+
+For you nothing changes: it is the same session in `/sessions`, with the whole history on screen, and a short notice tells you when the switch happened. The agent is told where the saved transcript is and can read the exact details it needs (`scratch_read`).
+
+**The agent's scratch folder.** Every session has a private folder for the agent's own files (`scratch_list`, `scratch_read`, `scratch_write`, `scratch_edit`: outside the working folder, so nothing lands in your project, and no confirmation needed). It keeps notes and plans there, and whatever it writes survives the switch. **Deleting the session deletes this folder too.**
+
+**Settings → Context** (`/settings`):
+
+| Setting | Meaning |
+|---------|---------|
+| Switch automatically, keeping the context | On by default. Off: the old behaviour, old tool results are shortened and the oldest messages are left out when the conversation does not fit. |
+| When to switch: *Auto* | At about 60% of the model's window. The window is `context` of the model in `config.toml`, or the limit the provider itself names when it refuses a request as too long (Relay reads it from the error, remembers it for that model, saves the context and repeats the request, so you do not see the error); 128k tokens if neither is known. |
+| When to switch: *A set size* | When the conversation reaches the number of tokens you give (4000 to 2000000, never above a window that is known). |
 
 ## Coding agent
 
@@ -315,7 +339,9 @@ Do not paste secrets into shell history on shared machines.
 
 Sends one prompt to several models at once.
 
-<!-- Screenshot: docs/screenshots/ultracode.png -->\n\n## UltraCode — a team of models led by the one you picked
+<!-- Screenshot: docs/screenshots/ultracode.png -->
+
+## UltraCode — a team of models led by the one you picked
 
 `/mode ultracode`, the **ULTRA-CODE** button under an answer in ordinary chat, or `/team` to pick the team while the mode is already on.
 
@@ -328,7 +354,9 @@ The lead plans, delegates with `team_delegate` / `team_delegate_parallel`, revie
 
 The terminal shows a live, colour-coded activity feed (`PLAN`, `WORKING`, `TASK`, `CALL`, `RETRY`, `RESULT`, `REVIEW`, `FAILED`) instead of raw model chatter. Relay writes `PLAN.md` in the session workspace at the start of a task and the lead is instructed to keep it up to date; `/agents` manages the roster while UltraCode is active, and `[ultra]` in `config.toml` controls the team size, delegation, token and budget limits (`max_team`, `max_delegations`, `max_parallel`, `max_tokens`, `budget_usd`, `timeout_minutes`, `max_retries`, `retry_backoff_seconds`). See **[docs/ULTRA_CODING.md](docs/ULTRA_CODING.md)** for the full contract.
 
-## Commands and keys\n\nLauncher commands (`relay start ...`) are documented in [RELAY.md](RELAY.md).
+## Commands and keys
+
+Launcher commands (`relay start ...`, `relay gateway ...`) are documented in [RELAY.md](RELAY.md).
 
 | Key                          | Action                                                  |
 |------------------------------|---------------------------------------------------------|
@@ -342,6 +370,8 @@ The terminal shows a live, colour-coded activity feed (`PLAN`, `WORKING`, `TASK`
 
 Everything in lists is clickable: models, sessions, running servers, agent approval.
 
+**Deleting sessions.** In `/sessions` press `d` on the selected session: Relay asks "Are you sure?" (*No* is preselected, `esc` goes back to the list). *Yes* deletes the session together with the files the agent saved for it. If it is the open session, a new one starts. A session that is answering right now cannot be deleted: stop it first.
+
 Slash commands: `/help`, `/keys`, `/models`, `/mode` (`/small` `/medium` `/hard` `/max`), `/agent`, `/preset`, `/compare`, `/new`, `/sessions`, `/load`, `/ollama`, `/llamacpp`, `/stop`, `/clear`, `/settings`, `/connections`, `/tools`, `/connectors`, `/mcp`, `/skills`, `/team`, `/agents`, `/thoughts`, `/progress`, `/quit`.
 
 | CLI                           | What it does                                          |
@@ -353,10 +383,12 @@ Slash commands: `/help`, `/keys`, `/models`, `/mode` (`/small` `/medium` `/hard`
 | `relay daemon`                | the backend in this terminal (for debugging)           |
 | `relay mcp ...`                | manage MCP servers (`add`, `list`, `info`, `validate`, `test`, `remove`, `trust`, `connect`/`disconnect`/`reconnect`, `sdk`) |
 | `relay skill ...`              | manage skills (`add`, `list`, `info`, `validate`, `enable`/`disable`, `remove`) |
+| `relay start <program>`       | start another program through Relay (see [RELAY.md](RELAY.md)) |
+| `relay gateway` / `relay models` | the gateway address, key and models for other programs (see [RELAY.md](RELAY.md)) |
 | `relay install` / `uninstall` | add to PATH or remove                                 |
 | `relay config [--example]`    | config path, or an example config                     |
 
-Data lives in `~/.config/relay/` (Linux) or `%AppData%\relay\` (Windows): `config.toml`, `keys.json`, `auth/`, `sessions/`, `usage.json`, `token`.
+Data lives in `~/.config/relay/` (Linux) or `%AppData%\relay\` (Windows): `config.toml`, `keys.json`, `auth/`, `sessions/` (a session file and, next to it, the scratch folder `<id>.tmp/` of its agent), `usage.json`, `token`.
 
 ## How it works
 
@@ -384,7 +416,7 @@ internal/catalog   finds the models each provider has, cache
 internal/keystore  API key storage (keys.json)
 internal/provider  openai and anthropic adapters, key rotation
 internal/router    the chain of models (chosen, default, fallback), exact choice for the gateway, usage accounting
-internal/agent     the agent loop
+internal/agent     the agent loop, the context handoff (handoff.go)
 internal/tools     agent tools (files, shell, web, MCP)
 internal/mcp       MCP: manager for mcp.json, stdio and Streamable HTTP clients, approvals
 internal/skills    Agent Skills: SKILL.md parser, manager, installer
@@ -393,7 +425,7 @@ internal/ultra     UltraCode team runtime: team, limits, leader tools
 internal/oauth     OAuth broker: PKCE, encrypted vault, provider profiles
 internal/watch     change detection for mcp.json and skills/
 internal/runner    launcher for local processes
-internal/session   conversation history
+internal/session   conversation history, the scratch folder of each session
 internal/server    HTTP API, SSE, /v1 gateway, keys page, help page
 internal/client    API client, background backend startup
 internal/browser   opens URLs in the browser
@@ -464,17 +496,7 @@ picture inside `settings.json`) still works while `mascot_name` is `"relay"`.
 The block that used to be called "Mascot block" in the settings (`sidebar_sections.mascot`) did the same as
 "Mascot" and is gone: an old `settings.json` is brought up to date by itself.
 
-## Status
-
-Relay is **0.5.3**, in active development. Interfaces and configuration may change between releases. Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md); release history is in [CHANGELOG.md](CHANGELOG.md).
-
-Relay 0.3.0 added the LFI Core foundation: encrypted local OAuth records, Linux Secret Service integration, explicit OAuth consent, PKCE lifecycle, resource-bound MCP credentials, provider profiles, Connections management, and a shared Builder/MCP Broker. Some platform and provider acceptance gates remain open; see [docs/LFI_CORE.md](docs/LFI_CORE.md) and [ADR-0001](docs/ADR-0001-LFI-CORE.md) for the exact protocol target and decisions. Relay 0.4.x added UltraCode: a user-picked team of models led by the model you chose, with a live activity feed, a persistent plan file and shared budget/token limits; see [docs/ULTRA_CODING.md](docs/ULTRA_CODING.md).
-
-Found a bug or have an idea? Please open an [issue](https://github.com/badlinuxuser/relay/issues).
-
-## License
-
-See [LICENSE](LICENSE).
+## Notes
 
 ### OAuth and remote MCP transport notes
 
@@ -491,3 +513,15 @@ OAuth records use AES-256-GCM with Linux Secret Service integration where availa
 - If a provider connection ends mid-answer, Relay continues from the last complete part instead of silently ending the task. Before any output, ordinary provider fallback can still apply.
 - If model discovery temporarily fails because of a timeout, network outage, rate limit or server error, Relay keeps the last successful model list and marks it as stale. An authentication failure or missing API key does not keep offering models from that provider.
 - The bundled Claude and Linux/Tux mascot pack files are restored if an installation is incomplete. User edits to existing mascot files are preserved.
+
+## Status
+
+Relay is **0.5.4**, in active development. Interfaces and configuration may change between releases. Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md); release history is in [CHANGELOG.md](CHANGELOG.md).
+
+Relay 0.3.0 added the LFI Core foundation: encrypted local OAuth records, Linux Secret Service integration, explicit OAuth consent, PKCE lifecycle, resource-bound MCP credentials, provider profiles, Connections management, and a shared Builder/MCP Broker. Some platform and provider acceptance gates remain open; see [docs/LFI_CORE.md](docs/LFI_CORE.md) and [ADR-0001](docs/ADR-0001-LFI-CORE.md) for the exact protocol target and decisions. Relay 0.4.x added UltraCode: a user-picked team of models led by the model you chose, with a live activity feed, a persistent plan file and shared budget/token limits; see [docs/ULTRA_CODING.md](docs/ULTRA_CODING.md).
+
+Found a bug or have an idea? Please open an [issue](https://github.com/badlinuxuser/relay/issues).
+
+## License
+
+See [LICENSE](LICENSE).

@@ -1,7 +1,17 @@
-# Relay launcher
+<p align="center">
+  <img alt="OpenCode" src="https://img.shields.io/badge/OpenCode-supported-5B8DEF?style=for-the-badge">
+  <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-supported-D97757?style=for-the-badge">
+  <img alt="Codex CLI" src="https://img.shields.io/badge/Codex%20CLI-preview-10A37F?style=for-the-badge">
+  <img alt="OpenClaw" src="https://img.shields.io/badge/OpenClaw-supported-16A085?style=for-the-badge">
+  <img alt="Aider" src="https://img.shields.io/badge/Aider-supported-8A63D2?style=for-the-badge">
+</p>
+
+# Relay launcher and gateway
+
+This file is about what Relay does for **other programs**: starting them so that they use your models (`relay start`), and the local gateway they talk to. Everything about Relay's own interface (installation, modes, the agent, MCP, UltraCode, sessions, settings) is in [README.md](README.md).
 
 Relay can start supported coding agents and other CLI programs through its local model gateway.
-The launcher is a convenience layer; the core Relay workstation remains available independently.
+The launcher is a convenience layer; the Relay workstation ([README.md](README.md)) remains available independently.
 At startup it prints a compact Relay ASCII mark with the launcher name, providers with available
 models, model count and local gateway address.
 
@@ -61,7 +71,6 @@ The count is the number of programs with a described setup. Launcher behaviour i
 | OpenClaw | `relay start openclaw --configure` once, then `relay start openclaw` | OpenAI |
 | Aider | `relay start aider` | OpenAI |
 | Claude Code | `relay start claude` (searchable four-role model picker) | Anthropic |
-| Codex CLI | `relay start codex [--model <id>]` | OpenAI Responses |
 | Codex CLI | `relay start codex [--model <id>]` | OpenAI Responses |
 | Continue (VS Code, JetBrains) | `relay gateway continue` | OpenAI |
 | Cline | `relay gateway cline` | OpenAI |
