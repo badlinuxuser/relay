@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -29,7 +30,7 @@ Usage:
   relay mcp add <id> --command CMD [--args "A B"] [--env KEY=VALUE]
   relay mcp add <id> --command CMD -- ARG1 ARG2     (arguments after --, kept as they are)
   relay mcp remove <id> [--yes] [--keep-files]
-  relay mcp test <id>                   connect once and show the tools
+  relay mcp test <id> [--api-key-stdin] connect once and show tools; optional key is temporary
   relay mcp trust <id>                  approve the command of a local server
   relay mcp connect <id> | disconnect <id> | reconnect <id>
   relay mcp sdk [folder]                write relay_mcp.py (the helper for writing a server in Python) into a folder
@@ -38,6 +39,7 @@ Servers live in mcp.json (edit it by hand if you like; Relay notices the change)
 Options of add: --name TEXT  --kind tool|connector  --header "Name: value"  --yes  --force
   tool: works on this computer (/tools); connector: works with an outside service (/connectors).
   connect signs you in (opens the browser) to a server that needs it.
+  --api-key-stdin reads a key without putting it in shell history; it is only used for this test. --api-key-header changes its header name.
 Example:
   relay mcp add files --command npx -- -y @modelcontextprotocol/server-filesystem /home/me/projects
 `
@@ -447,6 +449,8 @@ func mcpRemove(args []string) int {
 func mcpTest(args []string) int {
 	fs := flag.NewFlagSet("relay mcp test", flag.ContinueOnError)
 	yes := fs.Bool("yes", false, "run an unapproved program without asking")
+	apiKeyStdin := fs.Bool("api-key-stdin", false, "read a temporary API key from stdin; never saved")
+	apiKeyHeader := fs.String("api-key-header", "Authorization", "header for --api-key-stdin (default: Authorization)")
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, "usage: relay mcp test <id>\n")
 		return 2
@@ -463,6 +467,27 @@ func mcpTest(args []string) int {
 	if err != nil {
 		return fail(err)
 	}
+	if *apiKeyStdin {
+		if cfg.Type != mcp.TypeHTTP {
+			return fail(fmt.Errorf("--api-key-stdin can only be used with an HTTP MCP server"))
+		}
+		if cfg.Headers == nil {
+			cfg.Headers = map[string]string{}
+		}
+		b, readErr := io.ReadAll(os.Stdin)
+		if readErr != nil {
+			return fail(fmt.Errorf("read API key from stdin: %w", readErr))
+		}
+		value := strings.TrimSpace(string(b))
+		if value == "" {
+			return fail(fmt.Errorf("no API key was supplied on stdin"))
+		}
+		if strings.EqualFold(*apiKeyHeader, "authorization") && !strings.Contains(strings.ToLower(value), "bearer ") {
+			value = "Bearer " + value
+		}
+		cfg.Headers[*apiKeyHeader] = value
+		fmt.Printf("Using a temporary %s header for this test only; the key is not saved.\n", *apiKeyHeader)
+	}
 	if cfg.Type == mcp.TypeStdio && !m.trust.Trusted(id, mcp.Fingerprint(cfg)) {
 		fmt.Printf("%q is not approved yet. Testing runs this program once:\n  %s\n", id, mcp.Target(cfg))
 		if !*yes && !confirm("Run it for this test? [y/N] ") {
@@ -474,10 +499,25 @@ func mcpTest(args []string) int {
 	if err != nil {
 		var auth *mcp.AuthError
 		if asAuth(err, &auth) {
-			fmt.Println("The server wants you to sign in (OAuth). Signing in is not available in this version yet.")
-			return 1
+			api, connectErr := client.Connect(true)
+			if connectErr != nil {
+				return fail(fmt.Errorf("the server requires OAuth, but Relay could not start its authorization manager: %w", connectErr))
+			}
+			if api.Spawned {
+				fmt.Println("Relay backend started.")
+			}
+			fmt.Printf("%s requires sign-in.\n", id)
+			if rc := signInCLI(api, id); rc != 0 {
+				return rc
+			}
+			// OAuth credentials are injected by the daemon's MCP Manager, not by
+			// the standalone Dial helper. signInCLI waits for that managed reconnect
+			// and reports the discovered tools, so the test is complete here.
+			return 0
 		}
-		return fail(fmt.Errorf("could not connect: %v", err))
+		if err != nil {
+			return fail(fmt.Errorf("could not connect: %v", err))
+		}
 	}
 	defer cl.Close()
 	tools := cl.Tools()

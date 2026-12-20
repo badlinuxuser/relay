@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // ToolCall это вызов инструмента, запрошенный моделью. Args это JSON-строка.
@@ -88,6 +89,20 @@ type Error struct {
 	Auth        bool // the key is wrong or has no access (401, 403)
 	Retryable   bool // имеет смысл попробовать другой ключ или модель
 	NoKey       bool // для провайдера не задан ни один ключ
+	// Started: part of the answer had already reached the caller when this error came, so the request
+	// must not be sent again (it would repeat what was already seen).
+	Started bool
+	// Transient: the failure is on the provider's side and passes by itself (an overloaded model, a 5xx, a
+	// broken connection). The same model is asked again after a pause (see Retrying), and if it keeps
+	// failing, another model is tried.
+	Transient bool
+	// RetryAfter is how long the provider asked to wait (the Retry-After header, Gemini's retryDelay).
+	RetryAfter time.Duration
+	// DailyLimit: the quota that ran out is a daily one; waiting a few minutes will not help.
+	DailyLimit bool
+	// ContextOverflow: the prompt does not fit the context window of the model (the provider says so).
+	// Another key does not help; a shorter conversation does (see the context handoff of the agent).
+	ContextOverflow bool
 }
 
 func (e *Error) Error() string {

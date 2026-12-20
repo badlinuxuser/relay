@@ -20,8 +20,12 @@ type OpenAI struct {
 	keys    *Keys
 	headers map[string]string
 	http    *http.Client
-	// noEffort holds the models that refused reasoning_effort: it is not sent to them again.
-	noEffort sync.Map
+	// effortSubst remembers what a model accepts instead of a level it refused: key model + "\x00" + level,
+	// value the level to send instead ("" = none); the key model + "\x00*" with "" means the model has no
+	// such setting at all.
+	effortSubst sync.Map
+	// noTemperature holds the models that refused a temperature: it is not sent to them again.
+	noTemperature sync.Map
 }
 
 func NewOpenAI(name, baseURL string, keys *Keys, headers map[string]string) *OpenAI {
@@ -117,9 +121,11 @@ func (c *OpenAI) buildBody(req Request) ([]byte, error) {
 		body["max_tokens"] = req.MaxTokens
 	}
 	if req.Temperature != nil {
-		body["temperature"] = *req.Temperature
+		if _, refused := c.noTemperature.Load(req.Model); !refused {
+			body["temperature"] = *req.Temperature
+		}
 	}
-	if req.Effort != "" && !c.refusesEffort(req.Model) {
+	if req.Effort != "" {
 		body["reasoning_effort"] = req.Effort
 	}
 	if len(req.Tools) > 0 {
@@ -134,7 +140,7 @@ func (c *OpenAI) buildBody(req Request) ([]byte, error) {
 				"function": map[string]any{
 					"name":        t.Name,
 					"description": t.Description,
-					"parameters":  schema,
+					"parameters":  cleanSchema(schema),
 				},
 			})
 		}
@@ -143,15 +149,59 @@ func (c *OpenAI) buildBody(req Request) ([]byte, error) {
 	return json.Marshal(body)
 }
 
-func (c *OpenAI) refusesEffort(model string) bool {
-	_, no := c.noEffort.Load(model)
-	return no
+// cleanSchema drops "$schema" from the top of a tool's parameters: Claude Code and others write it, and
+// several providers behind OpenAI-style APIs (Gemini, some free models) answer 400 to the unknown key.
+func cleanSchema(raw json.RawMessage) json.RawMessage {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return raw
+	}
+	if _, ok := m["$schema"]; !ok {
+		return raw
+	}
+	delete(m, "$schema")
+	b, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return b
+}
+
+// effortFor is the level to send to the model for the level the mode asks: what is known about the model's
+// refusals is applied (a model that refused "xhigh" gets "high", one with no setting gets none).
+func (c *OpenAI) effortFor(model, want string) string {
+	if want == "" {
+		return ""
+	}
+	if _, none := c.effortSubst.Load(model + "\x00*"); none {
+		return ""
+	}
+	for i := 0; i < 4 && want != ""; i++ {
+		v, ok := c.effortSubst.Load(model + "\x00" + want)
+		if !ok {
+			break
+		}
+		want = v.(string)
+	}
+	return want
+}
+
+// lowerEffort is the level to try after a model refused one: the extra levels step down to the ones
+// every reasoning model has; refusing those means the model has no such setting.
+func lowerEffort(level string) string {
+	switch level {
+	case "xhigh", "max":
+		return "high"
+	case "minimal":
+		return "low"
+	}
+	return ""
 }
 
 // refusedEffort: the server answered 400 or 422 and names the reasoning setting as the reason.
 func refusedEffort(err error) bool {
 	var pe *Error
-	if !errors.As(err, &pe) || (pe.Status != http.StatusBadRequest && pe.Status != http.StatusUnprocessableEntity) {
+	if !errors.As(err, &pe) || pe.Started || (pe.Status != http.StatusBadRequest && pe.Status != http.StatusUnprocessableEntity) {
 		return false
 	}
 	msg := strings.ToLower(pe.Msg)
@@ -162,12 +212,56 @@ func refusedEffort(err error) bool {
 // refuses it is asked again without it, once, and not asked with it again. Nothing has been sent to the
 // caller when the server refuses, so the second try cannot repeat anything.
 func (c *OpenAI) Stream(ctx context.Context, req Request, emit func(Event) error) error {
+	model := req.Model
+	req.Effort = c.effortFor(model, req.Effort)
 	err := c.stream(ctx, req, emit)
-	if req.Effort != "" && !c.refusesEffort(req.Model) && refusedEffort(err) {
-		c.noEffort.Store(req.Model, true)
-		return c.stream(ctx, req, emit)
+	for i := 0; i < 3 && req.Effort != "" && refusedEffort(err); i++ {
+		next := lowerEffort(req.Effort)
+		c.effortSubst.Store(model+"\x00"+req.Effort, next)
+		if next == "" {
+			c.effortSubst.Store(model+"\x00*", "")
+		}
+		req.Effort = next
+		err = c.stream(ctx, req, emit)
+	}
+	// Some models (OpenAI's reasoning models) accept only their default temperature.
+	if req.Temperature != nil && refusedTemperature(err) {
+		c.noTemperature.Store(model, true)
+		err = c.stream(ctx, req, emit)
+	}
+	// Claude Code and other programs ask for a very long answer (max_tokens 32000 or more). A model with a
+	// smaller window refuses the request because prompt + answer do not fit: ask again once with a
+	// smaller limit instead of failing.
+	if err != nil && req.MaxTokens > retryMaxTokens && refusedMaxTokens(err) {
+		req.MaxTokens = retryMaxTokens
+		err = c.stream(ctx, req, emit)
 	}
 	return err
+}
+
+// refusedTemperature: the server answered 400 or 422 before any output and names the temperature.
+func refusedTemperature(err error) bool {
+	var pe *Error
+	if !errors.As(err, &pe) || pe.Started || (pe.Status != http.StatusBadRequest && pe.Status != http.StatusUnprocessableEntity) {
+		return false
+	}
+	return strings.Contains(strings.ToLower(pe.Msg), "temperature")
+}
+
+// retryMaxTokens is the answer limit of the second try after a refusal because of the size.
+const retryMaxTokens = 8192
+
+// refusedMaxTokens: the server answered 400 or 422 before any output and names the size of the answer
+// or of the window as the reason.
+func refusedMaxTokens(err error) bool {
+	var pe *Error
+	if !errors.As(err, &pe) || pe.Started || (pe.Status != http.StatusBadRequest && pe.Status != http.StatusUnprocessableEntity) {
+		return false
+	}
+	msg := strings.ToLower(pe.Msg)
+	return strings.Contains(msg, "max_tokens") || strings.Contains(msg, "max_completion_tokens") ||
+		strings.Contains(msg, "maximum context") || strings.Contains(msg, "context length") ||
+		strings.Contains(msg, "context window") || strings.Contains(msg, "max tokens")
 }
 
 func (c *OpenAI) stream(ctx context.Context, req Request, emit func(Event) error) error {
@@ -197,7 +291,7 @@ func (c *OpenAI) once(ctx context.Context, key string, body []byte, emit func(Ev
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &Error{Provider: c.name, Msg: err.Error(), Retryable: true}
+		return &Error{Provider: c.name, Msg: err.Error(), Retryable: true, Transient: true}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -254,10 +348,12 @@ func (c *OpenAI) once(ctx context.Context, key string, body []byte, emit func(Ev
 			if ch.Error.Code != nil {
 				msg += " (code " + fmt.Sprint(ch.Error.Code) + ")"
 			}
-			pe := classifyError(c.name, http.StatusOK, msg)
+			// The real status of an error inside a stream is in its "code" (429, 402, 502, ...).
+			pe := classifyError(c.name, codeStatus(ch.Error.Code), msg)
 			// A mid-stream failure after emitted content is not safe to replay.
 			if responseStarted {
 				pe.Retryable = false
+				pe.Started = true
 				pe.RateLimited, pe.Billing, pe.Auth = false, false, false
 			}
 			return pe
@@ -304,11 +400,20 @@ func (c *OpenAI) once(ctx context.Context, key string, body []byte, emit func(Ev
 			}
 		}
 	}
-	if err := sc.Err(); err != nil {
+	if streamErr := sc.Err(); streamErr != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &Error{Provider: c.name, Msg: "the connection broke while the answer was coming: " + err.Error()}
+		if finish == "" {
+			if !responseStarted {
+				return &Error{Provider: c.name, Msg: "the connection broke before the answer started: " + streamErr.Error(), Retryable: true, Transient: true}
+			}
+			_ = emit(Event{Kind: EvNotice, Tag: "info", Text: c.name + ": the connection broke during the answer; continuing from the last complete part"})
+			if err := emit(Event{Kind: EvFinish, Text: "interrupted"}); err != nil {
+				return err
+			}
+			finish = "interrupted"
+		}
 	}
 	if err := send(sp.flush()); err != nil {
 		return err
@@ -319,6 +424,9 @@ func (c *OpenAI) once(ctx context.Context, key string, body []byte, emit func(Ev
 	// The stream ended without [DONE] and without a finish reason: the answer is cut off.
 	if !done && finish == "" && sawAnything {
 		_ = emit(Event{Kind: EvNotice, Tag: "info", Text: c.name + ": the answer may be incomplete (the connection closed early)"})
+		if err := emit(Event{Kind: EvFinish, Text: "interrupted"}); err != nil {
+			return err
+		}
 	}
 	if finish == "length" {
 		if err := emit(Event{Kind: EvFinish, Text: "length"}); err != nil {

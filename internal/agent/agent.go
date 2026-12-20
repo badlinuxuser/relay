@@ -63,6 +63,15 @@ type Agent struct {
 	// returns text, the text is sent to the model as an internal message and the request goes on.
 	// Ultra-Coding uses it when the leader has not given the team any work.
 	BeforeFinish func(sess *session.Session) string
+	// Context (may be nil) returns what the user chose for the change of the internal session with the
+	// context kept (settings page). Nil means off. See handoff.go.
+	Context func() ContextPolicy
+	// TmpDir (may be nil) returns the scratch folder of a session, made if needed: the agent's own place
+	// for files and for the context that is saved on a handoff. It is deleted with the session.
+	TmpDir func(sess *session.Session) string
+	// Save (may be nil) writes the session to disk; called when the context was handed over, so a crash
+	// does not lose the summary.
+	Save func(sess *session.Session)
 }
 
 // Authorizer starts the sign-in to a connector (the MCP manager).
@@ -101,15 +110,21 @@ func (a *Agent) registry(sess *session.Session) *tools.Registry {
 			reg.Add(t)
 		}
 	}
+	if sess.Agent {
+		for _, t := range tools.ScratchTools(a.tmpDir(sess)) {
+			reg.Add(t)
+		}
+	}
 	return reg
 }
 
-// Approve запрашивает у пользователя разрешение; возвращает allow | always | deny.
+// Approve asks the interactive client for an approval or a structured user-question answer.
 type Approve func(ctx context.Context, ev proto.Event) string
 
 const agentPrompt = `You are Relay's coding agent working inside the user's project.
 Workspace: %s
 Use the available tools to inspect and change files and to run commands. Read before you edit.
+If a missing user preference or an ambiguous choice blocks progress, call ask_user with one concise question and 2-6 concrete options. Do not ask questions whose answers you can safely discover yourself. The user can choose an option, type a custom answer when offered, or skip.
 Make small, correct changes, verify them (build/tests) when possible, and finish with a short summary of what you did.`
 
 // depthPrompt tells the model how deeply to think in a mode. The mode also sets the reasoning level
@@ -126,6 +141,13 @@ func depthPrompt(mode string) string {
 	}
 	return ""
 }
+
+// languagePrompt makes the model answer in the language of the user. The other instructions are in
+// English, and models tend to follow the language of the instructions (and of the English tool results
+// and files they read) instead of the language of the person. It goes last in the system prompt, where
+// it is not drowned by the rest.
+const languagePrompt = `## Language
+Reply in the language the user writes in: the language of their latest message decides (a message in Russian gets an answer in Russian), and it stays the same through tool calls and while you read English files, logs or errors. Do not switch to English because these instructions are in English. Keep code, commands, file paths, identifiers and quoted output as they are. If the user asks for another language, use that one.`
 
 func buildSystem(cfg *config.Config, sess *session.Session, agentMode bool, skillsPrompt string, suggest bool) string {
 	var parts []string
@@ -147,6 +169,7 @@ func buildSystem(cfg *config.Config, sess *session.Session, agentMode bool, skil
 	if d := depthPrompt(sess.Mode); d != "" {
 		parts = append(parts, d)
 	}
+	parts = append(parts, languagePrompt)
 	return strings.Join(parts, "\n\n")
 }
 
@@ -197,6 +220,7 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 	continues := 0 // how many times the output limit cut an answer in this request
 	notedTrim := false
 	lastSig, sameSig := "", 0
+	handoffs, overflows := 0, 0 // context handoffs in this request; reactions to "the prompt is too long"
 
 	for step := 1; step <= hard+1; step++ {
 		final := step > hard
@@ -205,7 +229,6 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 				Text: fmt.Sprintf("This is a long task: going on past %d steps (esc stops it).", soft)})
 		}
 		reg := a.registry(sess)
-		msgs := make([]provider.Message, 0, len(sess.Messages)+2)
 		skillsPrompt := ""
 		if a.Skills != nil {
 			skillsPrompt = a.Skills.Prompt() // read again each step: a skill added meanwhile shows up
@@ -217,16 +240,27 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 				sys = strings.TrimSpace(sys + "\n\n" + tp)
 			}
 		}
-		if sys != "" {
-			msgs = append(msgs, provider.Message{Role: "system", Content: sys})
+		tmp := a.tmpDir(sess)
+		pol := a.policy(sess)
+		if sess.Agent && tmp != "" {
+			sys = strings.TrimSpace(sys + "\n\n" + scratchPrompt(tmp, pol.Enabled))
 		}
-		msgs = append(msgs, sess.Messages...)
-		if final {
-			msgs = append(msgs, provider.Message{Role: "user", Content: provider.InternalPrefix +
-				"The budget of steps for this request is used up. Do not call any tool. Say briefly what you have done and what is still left, so that the user can ask you to go on."})
+		// assemble builds what the model receives: the system prompt, then the conversation from the
+		// start of the current internal session (with the saved summary, if the context was handed over).
+		assemble := func() []provider.Message {
+			msgs := make([]provider.Message, 0, len(sess.Messages)+2)
+			if sys != "" {
+				msgs = append(msgs, provider.Message{Role: "system", Content: sys})
+			}
+			msgs = append(msgs, segmentMessages(sess, tmp, sess.Agent)...)
+			if final {
+				msgs = append(msgs, provider.Message{Role: "user", Content: provider.InternalPrefix +
+					"The budget of steps for this request is used up. Do not call any tool. Say briefly what you have done and what is still left, so that the user can ask you to go on."})
+			}
+			return msgs
 		}
 
-		req := provider.Request{Messages: msgs}
+		req := provider.Request{Messages: assemble()}
 		if sess.Agent && !final {
 			req.Tools = reg.Specs()
 		}
@@ -246,7 +280,21 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 			emit(proto.Event{Type: "error", Kind: "internal", Text: err.Error()})
 			return err
 		}
+		// The conversation has reached the size set for the model: save the context and go on in a new
+		// internal session before the provider refuses the request (or old messages are cut away).
+		if pol.Enabled && handoffs < maxHandoffsPerRun {
+			if lim := a.limitFor(chain[0], pol); handoffDue(sess, req, lim) {
+				why := fmt.Sprintf("~%dk of %dk tokens", requestSize(sess, req)/1000, lim/1000)
+				if a.handoff(ctx, sess, chain, lim, why, emit) {
+					handoffs++
+					req.Messages = assemble()
+				}
+			}
+		}
 		req.Effort = config.EffortFor(usedMode) // the depth of thinking, for providers that have the setting
+		if t := a.Cfg.Modes[usedMode].Temperature; t != nil {
+			req.Temperature = t
+		}
 		var trimmed bool
 		req.Messages, trimmed = fitContext(req.Messages, a.contextBudget(chain[0]))
 		if trimmed && !notedTrim {
@@ -263,7 +311,7 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 				return "allow"
 			}
 			d := approve(ctx, proto.Event{Type: "approval", Tool: "switch_model", CallID: "switch-" + failed, Step: step,
-				Desc: fmt.Sprintf("%s failed (%s). Try %s, another model of the same provider?", failed, why, next)})
+				Desc: fmt.Sprintf("%s failed (%s). Try %s instead?", failed, why, next)})
 			if d == "always" {
 				sess.AutoTools["switch_model"] = true
 			}
@@ -305,29 +353,58 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 			}
 		}
 		if err != nil {
+			// The provider says the prompt does not fit the window of the model: learn the window from its
+			// words, save the context and ask again with a shorter conversation.
+			var pe *provider.Error
+			if pol.Enabled && errors.As(err, &pe) && pe.ContextOverflow && !pe.Started && ctx.Err() == nil && overflows < maxOverflowRetries {
+				overflows++
+				failed := used
+				if failed == "" {
+					failed = chain[0]
+				}
+				w := parseWindow(pe.Msg)
+				if w == 0 { // the provider does not say how much: assume the request was a bit over
+					w = requestSize(sess, req) * 7 / 10
+				}
+				if cur, known := a.windowOf(failed); !known || w < cur {
+					a.learnWindow(failed, w)
+				}
+				lim := min(a.limitFor(failed, pol), w*autoShare/100)
+				if a.handoff(ctx, sess, chain, lim, fmt.Sprintf("%s accepts about %dk tokens", failed, w/1000), emit) {
+					step-- // the repeated request is not a new step
+					continue
+				}
+			}
 			if ctx.Err() == nil {
 				emit(proto.Event{Type: "error", Kind: providerErrKind(err), Text: err.Error()})
 			}
 			return err
 		}
 
-		// The output limit cut the answer. A tool call that was cut has invalid arguments and
-		// must not run; it is dropped and the model is asked to write it again, smaller.
+		// Tool arguments arrive as streamed fragments. Some providers close a stream early
+		// without reporting finish_reason="length"; in that case the last function.arguments
+		// can still be a truncated JSON string. Never execute it and, just as importantly,
+		// never put it in assistant history: the next OpenAI-compatible request would then
+		// fail validation (for example, OpenRouter: EOF while parsing an object).
 		cut := finish == "length"
+		interrupted := finish == "interrupted"
 		var dropped []string
-		if cut {
-			valid := make([]provider.ToolCall, 0, len(calls))
-			for _, c := range calls {
-				if json.Valid([]byte(c.Args)) {
-					valid = append(valid, c)
-				} else {
-					dropped = append(dropped, c.Name)
+		valid := make([]provider.ToolCall, 0, len(calls))
+		for _, c := range calls {
+			if validToolArguments(c.Args) {
+				valid = append(valid, c)
+			} else {
+				name := c.Name
+				if name == "" {
+					name = "unnamed tool"
 				}
+				dropped = append(dropped, name)
 			}
-			calls = valid
 		}
+		calls = valid
 		if final {
 			calls = nil // no tools were offered: whatever came back is ignored
+			dropped = nil
 		}
 
 		if content.Len() > 0 || len(calls) > 0 { // an empty assistant message would break some providers
@@ -340,18 +417,28 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 				Text: fmt.Sprintf("Safety limit of %d steps reached. Say \"continue\" to go on.", hard)})
 			return nil
 		}
-		if cut && len(calls) == 0 {
+		if (cut || interrupted || len(dropped) > 0) && len(calls) == 0 {
 			continues++
 			if continues > maxContinues {
 				emit(proto.Event{Type: "notice", Kind: "info", Text: "The answer is very long. Say \"continue\" to get the rest."})
 				return nil
 			}
 			note := "Continue exactly where you stopped. Do not repeat what you already wrote."
+			if interrupted {
+				note = "Your previous response stream ended unexpectedly before the answer was complete. Continue exactly where you stopped; do not repeat the text already written."
+			}
 			if len(dropped) > 0 {
 				note = cutCallNote(dropped)
 			}
 			sess.Messages = append(sess.Messages, provider.Message{Role: "user", Content: provider.InternalPrefix + note})
-			emit(proto.Event{Type: "notice", Kind: "info", Text: "The answer reached the output limit of the model. Going on…"})
+			switch {
+			case len(dropped) > 0:
+				emit(proto.Event{Type: "notice", Kind: "info", Text: "An incomplete tool call was discarded. Asking the model to retry…"})
+			case interrupted:
+				emit(proto.Event{Type: "notice", Kind: "info", Text: "The model stream ended early. Continuing the answer…"})
+			default:
+				emit(proto.Event{Type: "notice", Kind: "info", Text: "The answer reached the output limit of the model. Going on…"})
+			}
 			step-- // a continuation is not a new step
 			continue
 		}
@@ -402,13 +489,24 @@ func (a *Agent) Run(ctx context.Context, sess *session.Session, text string, sho
 	return nil
 }
 
+// validToolArguments accepts only a JSON object. Tool arguments are defined as objects by
+// the OpenAI and Anthropic tool-call formats; arrays, scalars and incomplete streamed JSON
+// must not be sent to a tool or retained in conversation history.
+func validToolArguments(raw string) bool {
+	var value map[string]json.RawMessage
+	if strings.TrimSpace(raw) == "" || json.Unmarshal([]byte(raw), &value) != nil || value == nil {
+		return false
+	}
+	return true
+}
+
 // maxContinues is how many times in one request the agent asks the model to go on after the
 // output limit cut its answer.
 const maxContinues = 6
 
 func cutCallNote(names []string) string {
-	return fmt.Sprintf("Your last reply reached the output limit in the middle of the tool call %s, so that call was NOT run. "+
-		"Write it again, but smaller: put less in one call (split big files into several steps).", strings.Join(names, ", "))
+	return fmt.Sprintf("The tool call %s had incomplete or invalid JSON arguments, so it was NOT run and was not added to conversation history. "+
+		"Write the call again with complete, valid JSON object arguments. If the arguments are large, split the work into smaller calls.", strings.Join(names, ", "))
 }
 
 func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.Registry,
@@ -423,7 +521,7 @@ func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.R
 	// In UltraCode, the leader must delegate before it can start doing project work itself.
 	// Roster inspection is allowed; the first substantive action must be a team delegation.
 	if sess.Mode == "ultra" && !sess.TeamMember && !sess.UltraDelegated &&
-		call.Name != "team_roster" && call.Name != "team_delegate" && call.Name != "team_delegate_parallel" {
+		call.Name != "team_roster" && call.Name != "team_delegate" && call.Name != "team_delegate_parallel" && call.Name != "ask_user" {
 		return result("UltraCode execution rule: delegate the substantive work to the selected team first using team_delegate or team_delegate_parallel. Do not execute project tools before the team has received its tasks.", true)
 	}
 
@@ -439,6 +537,39 @@ func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.R
 		eventArgs = "" // Describe carries the redacted preview; never stream raw connector arguments.
 	}
 	emit(proto.Event{Type: "tool_call", Tool: call.Name, CallID: call.ID, Args: eventArgs, Desc: desc, Step: step})
+
+	if call.Name == "ask_user" {
+		var question struct {
+			Question string   `json:"question"`
+			Options  []string `json:"options"`
+		}
+		if json.Unmarshal([]byte(call.Args), &question) != nil || strings.TrimSpace(question.Question) == "" || len(question.Options) < 2 || len(question.Options) > 6 {
+			return result("Invalid ask_user arguments: provide a question and 2-6 options.", true)
+		}
+		decision := approve(ctx, proto.Event{Type: "question", Tool: call.Name, CallID: call.ID, Args: call.Args, Desc: desc, Step: step})
+		switch {
+		case strings.HasPrefix(decision, "answer_index:"):
+			var q struct {
+				Options []string `json:"options"`
+			}
+			if json.Unmarshal([]byte(call.Args), &q) != nil {
+				return result("The user answered, but the question options could not be decoded.", true)
+			}
+			var index int
+			if _, err := fmt.Sscanf(strings.TrimPrefix(decision, "answer_index:"), "%d", &index); err != nil || index < 0 || index >= len(q.Options) {
+				return result("The user answer was invalid. Ask the question again with valid options.", true)
+			}
+			return result("The user selected: "+q.Options[index], false)
+		case strings.HasPrefix(decision, "answer_text:"):
+			answer := strings.TrimSpace(strings.TrimPrefix(decision, "answer_text:"))
+			if answer == "" {
+				return result("The user skipped the question.", false)
+			}
+			return result("The user's answer: "+answer, false)
+		default:
+			return result("The user skipped the clarification question. Continue without assuming an answer; ask a different concise question only if essential.", false)
+		}
+	}
 
 	if no, ok := tool.(tools.NeedsOffer); ok && no.NeedsOffer() && !sess.BuildOK && a.Suggest != nil && a.Suggest() {
 		// building always starts with a question to the user
@@ -467,7 +598,7 @@ func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.R
 			if guidance == "" {
 				guidance = "No additional instruction was supplied."
 			}
-			return result("The user declined this action. It was NOT executed. Additional instruction from the user: "+guidance+" Follow this direction and continue the original task using an allowed alternative. Do not retry the declined action.", true)
+			return result("The user declined this action. It was NOT executed. Additional instruction from the user: "+guidance+" Follow this direction and continue the original task using an allowed alternative. Do not retry the declined action.", false)
 		}
 		switch decision {
 		case "always":
@@ -480,9 +611,9 @@ func (a *Agent) runTool(ctx context.Context, sess *session.Session, reg *tools.R
 				sess.Cancelled = true // the whole request ends, see Run
 			}
 			if d, ok := tool.(tools.Denier); ok {
-				return result(d.DeniedMessage(), true)
+				return result(d.DeniedMessage(), false)
 			}
-			return result("The user denied this action. Do not retry it; ask what to do instead.", true)
+			return result("The user declined this action. It was NOT executed. Do not retry it; ask what to do instead or continue with an allowed alternative.", false)
 		}
 	}
 

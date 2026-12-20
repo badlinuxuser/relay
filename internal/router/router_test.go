@@ -254,12 +254,43 @@ func TestStreamAskWholeProviderFailing(t *testing.T) {
 		{ID: "other-m", Provider: "q", Name: "other", Tools: true},
 	}
 	emit := func(provider.Event) error { return nil }
-	id, err := r.StreamAsk(context.Background(), []string{"bad1-m", "other-m"}, provider.Request{}, emit, nil)
+
+	// nothing else in the chain: the error says that the provider is out
+	id, err := r.StreamAsk(context.Background(), []string{"bad1-m"}, provider.Request{}, emit, nil)
 	if id != "" || err == nil || !strings.Contains(err.Error(), "none of the models of p") || !strings.Contains(err.Error(), "pick another model") {
 		t.Fatalf("id=%q err=%v", id, err)
 	}
 	if hits("bad1") != 1 || hits("bad2") != 1 || hits("other") != 0 {
 		t.Fatalf("hits: bad1=%d bad2=%d other=%d", hits("bad1"), hits("bad2"), hits("other"))
+	}
+
+	// the chain has a model of another provider (default_model / fallback): it is the way out of a dead end
+	id, err = r.StreamAsk(context.Background(), []string{"bad1-m", "other-m"}, provider.Request{}, emit, nil)
+	if err != nil || id != "other-m" || hits("other") != 1 {
+		t.Fatalf("after the provider is out, the next model of the chain answers: id=%q err=%v other=%d", id, err, hits("other"))
+	}
+}
+
+func TestStreamAskCrossingToAnotherProviderNeedsConsent(t *testing.T) {
+	srv, hits := providerServer(t)
+	r := twoProviders(t, srv)
+	r.cfg.Models = []config.Model{
+		{ID: "bad1-m", Provider: "p", Name: "bad1", Tools: true},
+		{ID: "bad2-m", Provider: "p", Name: "bad2", Tools: true},
+		{ID: "other-m", Provider: "q", Name: "other", Tools: true},
+	}
+	emit := func(provider.Event) error { return nil }
+	var asked []string
+	id, err := r.StreamAsk(context.Background(), []string{"bad1-m", "other-m"}, provider.Request{}, emit,
+		func(failed, next, why string) string {
+			asked = append(asked, failed+">"+next)
+			if next == "other-m" {
+				return "deny"
+			}
+			return "allow"
+		})
+	if err == nil || id != "bad2-m" || len(asked) != 2 || asked[1] != "bad2-m>other-m" || hits("other") != 0 {
+		t.Fatalf("a refusal to leave the provider ends the request: id=%q err=%v asked=%v other=%d", id, err, asked, hits("other"))
 	}
 }
 
@@ -344,3 +375,7 @@ func TestResolveExactNeverSubstitutesAModel(t *testing.T) {
 		t.Error("a local provider is ready; one that needs a key and has none is not")
 	}
 }
+
+// The tests above use an HTTP 500 to make a model fail and count the requests; the pauses of
+// provider.Retrying would only slow them down and change the counts.
+func init() { provider.MaxTransientRetries = 0 }

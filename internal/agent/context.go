@@ -87,10 +87,7 @@ func fitContext(msgs []provider.Message, budget int) ([]provider.Message, bool) 
 // contextBudget is how many tokens of conversation a model gets: 70% of its window, the rest is
 // for the tool list and the answer.
 func (a *Agent) contextBudget(id string) int {
-	tokens := defaultContext
-	if m, ok := a.Cfg.ModelByID(id); ok && m.Context > 0 {
-		tokens = m.Context
-	}
+	tokens, _ := a.windowOf(id) // from config.toml, or what the provider reported, or the default
 	return tokens * 70 / 100
 }
 

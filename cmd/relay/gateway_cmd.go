@@ -151,7 +151,7 @@ func cmdGateway(args []string) int {
 		return 2
 	}
 	fmt.Printf("Relay gateway (this computer only, protected by the key)\n\n")
-	fmt.Printf("  OpenAI API     %s/v1        chat/completions, models\n", cl.Base)
+	fmt.Printf("  OpenAI API     %s/v1        chat/completions, responses, models\n", cl.Base)
 	fmt.Printf("  Anthropic API  %s           /v1/messages\n", cl.Base)
 	fmt.Printf("  Key            %s\n", cl.Token)
 	if merr != nil {

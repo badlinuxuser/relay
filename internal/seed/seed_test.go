@@ -106,3 +106,34 @@ func TestOldDefaultsAreRemovedUnlessTheUserChangedThem(t *testing.T) {
 		t.Error("current defaults stay")
 	}
 }
+
+func TestBaseMascotsAreSeededAsFiles(t *testing.T) {
+	have := map[string]bool{}
+	for _, f := range Defaults(nil) {
+		have[f.Rel] = true
+	}
+	for _, rel := range []string{"mascots/claude/mascot.json", "mascots/claude/1.png", "mascots/claude/2.png", "mascots/linux/1.png", "mascots/linux/2.png"} {
+		if !have[rel] {
+			t.Errorf("missing base mascot file %s", rel)
+		}
+	}
+}
+
+func TestMissingBundledMascotIsRestoredDespiteOldManifest(t *testing.T) {
+	home := t.TempDir()
+	linux := File{"mascots/linux/1.png", []byte("frame")}
+	if _, err := RunFiles(home, []File{linux}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, filepath.FromSlash(linux.Rel))
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	res, err := RunFiles(home, []File{linux})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(t, path) != "frame" || len(res.Created) != 1 {
+		t.Fatalf("missing built-in mascot frame was not restored: result=%+v", res)
+	}
+}

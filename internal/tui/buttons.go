@@ -2,6 +2,7 @@ package tui
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"relay/internal/proto"
 )
@@ -9,7 +10,7 @@ import (
 // Two buttons under the answers of the model in the ordinary chat, in the text itself, with no frame:
 //
 //	❯ ✎ Writing the tools or skills
-//	  ULTRA-CODE
+//	  UltraCode
 //
 // Both switch the agent on. The first sends a request that tells the model that the user wants to write
 // a tool or a skill, and the model asks which one. The second works like /mode ultracode: the warning with
@@ -19,7 +20,7 @@ import (
 
 const (
 	btnWriteLabel = "✎ Writing the tools or skills"
-	btnUltraLabel = "ULTRA-CODE"
+	btnUltraLabel = "UltraCode"
 	writeToolsAsk = "I want to write a tool or a skill for Relay. First ask me one short question: what should it do? Do not build anything and do not use any tool until I answer."
 )
 
@@ -90,27 +91,23 @@ func buttonSpans() (write, ultra [2]int) {
 
 // answerButtonLines: the two buttons as a list, one under the other, without any frame or fill, as the
 // last lines of the feed, right under the answer (and its model line). Only the words have colour: the
-// first in the colour of the mode, ULTRA-CODE in the moving spectrum. nil when they are not shown.
+// first in the colour of the mode, UltraCode in the moving spectrum. nil when they are not shown.
 func (m model) answerButtonLines(st styles) []string {
 	if !m.answerButtonsVisible() {
 		return nil
 	}
-	mark := func(on bool) string {
+	row := func(on bool, label string) string {
+		plain := "  " + label
 		if on {
-			return st.accentBold.Render("❯ ")
+			return lipgloss.NewStyle().Foreground(lipgloss.Color("#F1F4F6")).
+				Background(lipgloss.Color(st.sel)).Bold(true).
+				Width(max(1, m.mainWidth()-2)).Render("❯ " + label)
 		}
-		return "  "
+		return plain
 	}
-	ws := st.accentBold
-	if m.btnSel == 1 {
-		ws = ws.Underline(true)
-	}
-	write := ws.Render(btnWriteLabel)
-	ultra := spectrumTextU(btnUltraLabel, m.frame, 0.05, true, m.btnSel == 2)
-	hint := st.dim.Render("   ↑↓ · enter · click")
 	return []string{
-		"  " + mark(m.btnSel == 1) + write,
-		"  " + mark(m.btnSel == 2) + ultra + hint,
+		row(m.btnSel == 1, btnWriteLabel),
+		row(m.btnSel == 2, btnUltraLabel),
 	}
 }
 
@@ -136,16 +133,14 @@ func (m *model) clickAnswerButtons(x, y, w, bodyH int, st styles) (bool, tea.Cmd
 	if !ok {
 		return false, nil
 	}
-	wr, ul := buttonSpans()
+	if x < 2 || x >= m.mainWidth()-1 {
+		return false, nil
+	}
 	switch y - 1 {
 	case row:
-		if x >= wr[0] && x < wr[0]+wr[1] {
-			return true, m.writeToolsButton()
-		}
+		return true, m.writeToolsButton()
 	case row + 1:
-		if x >= ul[0] && x < ul[0]+ul[1] {
-			return true, m.startUltra(false)
-		}
+		return true, m.startUltra(false)
 	}
 	return false, nil
 }

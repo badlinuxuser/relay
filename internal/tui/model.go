@@ -70,6 +70,7 @@ type model struct {
 
 	frame      int
 	mc         mascot
+	mv         *mascotHolder // the mascot chosen in the settings (mascotview.go)
 	sprites    map[string]*spriteSet
 	statusBusy bool
 
@@ -131,6 +132,7 @@ func New(spawn, keep bool) tea.Model {
 		mouseOn:   true,
 		slots:     map[int]int{},
 		mc:        newMascot(),
+		mv:        &mascotHolder{},
 		sprites:   loadSprites(),
 		entries:   []entry{{kind: eNotice, text: "Connecting to the backend…"}},
 		cache:     &feedCache{},
@@ -157,8 +159,11 @@ type streamEndMsg struct{}
 type tickMsg struct{}
 type infoMsg struct{ text string }
 
+// frameDur is the time of one animation frame of the interface.
+const frameDur = 120 * time.Millisecond
+
 func tick() tea.Cmd {
-	return tea.Tick(120*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} })
+	return tea.Tick(frameDur, func(time.Time) tea.Msg { return tickMsg{} })
 }
 
 func waitEvent(ch <-chan proto.Event) tea.Cmd {
@@ -220,6 +225,7 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tick()
 		}
 		m.frame++
+		m.mv.sync(m.appSettings().MascotName, time.Now())
 		every := 20            // about every 2.4 s, so changes on the settings page show up quickly
 		if m.statusBurst > 0 { // a server was just started: watch it come up
 			m.statusBurst--
@@ -325,6 +331,18 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sessionsMsg:
 		m.openSessions(msg.list)
 		return m, nil
+
+	case sessionDeletedMsg:
+		if msg.err != nil {
+			m.addError("Could not delete the session: " + msg.err.Error())
+			return m, sessionsCmd(m.cl)
+		}
+		m.addNotice("Session deleted: " + shorten(msg.title, 60))
+		cmds := []tea.Cmd{sessionsCmd(m.cl)}      // the list comes back, so several sessions can be deleted in a row
+		if m.sess != nil && m.sess.ID == msg.id { // the open session is gone: go on in a new one
+			cmds = append(cmds, m.newSession())
+		}
+		return m, tea.Batch(cmds...)
 
 	case infoMsg:
 		m.addNotice(msg.text)
@@ -516,6 +534,9 @@ func (m model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.approvalCompose && m.approval != nil {
 			m.remember(text)
 			m.approvalCompose = false
+			if m.approval.Tool == "ask_user" {
+				return m, m.decide("answer_text:" + text)
+			}
 			return m, m.decide("deny_with_context:" + text)
 		}
 		m.remember(text)
@@ -632,6 +653,8 @@ func (m *model) handleEvent(ev proto.Event) {
 		switch ev.Kind {
 		case "rate_limit":
 			m.mc.react("tired", 8*time.Second, "Limit reached, switching")
+		case "retry":
+			m.mc.react("noticed", 3*time.Second, "Provider busy, retrying")
 		case "key_switch":
 			m.mc.react("noticed", 4*time.Second, "Switching key")
 		case "fallback":
@@ -655,13 +678,17 @@ func (m *model) handleEvent(ev proto.Event) {
 		m.addNotice(ev.Desc)
 		m.openSignIn(ev.Text)
 
-	case "approval":
+	case "approval", "question":
 		e := ev
 		m.approval = &e
 		m.approvalCompose = false
 		m.appSel = 0
 		m.ov = overlay{}
-		m.mc.react("surprise", 3*time.Second, "Need your approval")
+		if ev.Type == "question" {
+			m.mc.react("noticed", 3*time.Second, "A quick question")
+		} else {
+			m.mc.react("noticed", 3*time.Second, "Your confirmation")
+		}
 
 	case "tool_result":
 		for i := len(m.entries) - 1; i >= 0; i-- {

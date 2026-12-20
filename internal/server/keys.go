@@ -39,7 +39,11 @@ func keyGroup(p config.Provider) (rank int, name string) {
 
 func (s *Server) providerKeys() []proto.ProviderKeys {
 	list := make([]config.Provider, 0, len(s.cfg.Providers))
-	list = append(list, s.cfg.OrderedProviders()...)
+	for _, p := range s.cfg.OrderedProviders() {
+		if p.GroupName() == p.Name { // a provider that is shown on another's card has none of its own
+			list = append(list, p)
+		}
+	}
 	sort.SliceStable(list, func(i, j int) bool {
 		ri, _ := keyGroup(list[i])
 		rj, _ := keyGroup(list[j])
@@ -52,6 +56,9 @@ func (s *Server) providerKeys() []proto.ProviderKeys {
 		pk := proto.ProviderKeys{
 			Name: p.Name, Kind: p.Kind, NeedsKey: needs, Total: total, Available: avail,
 			Stored: []proto.KeyEntry{}, Group: group,
+		}
+		if m := s.cardMembers(p.Name); len(m) > 1 {
+			pk.Members = m
 		}
 		// Ollama cloud keeps its keys under the name "ollama" (key_from), so old keys keep working.
 		// The card of the local Ollama then has no keys: it needs none.
@@ -71,10 +78,21 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, proto.KeysResp{Providers: s.providerKeys()})
 }
 
+// cardMembers: the providers shown on the card of a provider, the owner first.
+func (s *Server) cardMembers(name string) []string {
+	out := []string{name}
+	for _, q := range s.cfg.OrderedProviders() {
+		if q.Card == name && q.Name != name {
+			out = append(out, q.Name)
+		}
+	}
+	return out
+}
+
 // keysBelongToAnother: another provider (Ollama cloud) stores its keys under this provider's name.
 func (s *Server) keysBelongToAnother(name string) bool {
 	for _, q := range s.cfg.Providers {
-		if q.KeyFrom == name && q.Name != name {
+		if q.KeyFrom == name && q.Name != name && q.Card != name { // a joined card is the owner's own
 			return true
 		}
 	}

@@ -7,7 +7,9 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
+	"relay/internal/client"
 	"relay/internal/proto"
 )
 
@@ -22,9 +24,10 @@ const (
 	ovNone ovKind = iota
 	ovSessions
 	ovStop
-	ovUltraWarn  // Ultra-Coding: the warning, with the buttons Agree and Cancel
-	ovUltraSize  // Ultra-Coding: how many models (2 to 8)
-	ovUltraModel // Ultra-Coding: choose one model of the team
+	ovUltraWarn     // Ultra-Coding: the warning, with the buttons Agree and Cancel
+	ovUltraSize     // Ultra-Coding: how many models (2 to 8)
+	ovUltraModel    // Ultra-Coding: choose one model of the team
+	ovDeleteSession // /sessions, key d: "are you sure?" with the buttons No and Yes
 )
 
 func (k ovKind) isUltra() bool { return k == ovUltraWarn || k == ovUltraSize || k == ovUltraModel }
@@ -36,6 +39,8 @@ type overlay struct {
 	sel   int
 	head  string // the heading of the Ultra-Coding lists
 	text  string // a paragraph under the heading (the warning)
+	// target is the session that the confirmation of ovDeleteSession is about.
+	target, targetTitle string
 }
 
 // activeList is the list that is on screen now.
@@ -81,10 +86,21 @@ func drawList(a activeList, w, maxH int, st styles) listDraw {
 	for i := d.start; i < d.start+rows && i < n; i++ {
 		it := a.items[i]
 		id := padRight(shorten(it.label(), idW), idW)
+		label := "  " + id
+		detail := strings.TrimSpace(it.desc)
+		if detail != "" {
+			label += "  " + detail
+		}
 		if i == a.sel {
-			lines = append(lines, st.accentBold.Render("❯ "+id)+"  "+st.dim.Render(it.desc))
+			// OpenCode-inspired row selection: a quiet, full-width highlight rather
+			// than a bright button or a boxed card.
+			row := lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#F1F4F6")).
+				Background(lipgloss.Color(st.sel)).
+				Bold(true).Width(max(1, w-2)).MaxWidth(max(1, w-2)).Render("❯ " + label[2:])
+			lines = append(lines, row)
 		} else {
-			lines = append(lines, "  "+st.text.Render(id)+"  "+st.dim.Render(it.desc))
+			lines = append(lines, "  "+st.text.Render(id)+"  "+st.dim.Render(detail))
 		}
 	}
 	d.lines = lines
@@ -99,10 +115,10 @@ func (m model) active(w int, st styles) (activeList, bool) {
 		a := activeList{kind: "overlay", items: items, sel: min(m.ov.sel, max(0, len(items)-1))}
 		switch m.ov.kind {
 		case ovSessions:
-			a.head = fmt.Sprintf("sessions %d/%d · ↑↓ select · enter open · click a row · esc close", a.sel+1, len(a.items))
+			a.head = fmt.Sprintf("sessions %d/%d · ↑↓ select · enter open · d delete · click a row · esc close", a.sel+1, len(a.items))
 		case ovStop:
 			a.head = fmt.Sprintf("running %d/%d · ↑↓ select · enter stop · click a row · esc close", a.sel+1, len(a.items))
-		case ovUltraWarn, ovUltraSize, ovUltraModel:
+		case ovUltraWarn, ovUltraSize, ovUltraModel, ovDeleteSession:
 			a.head = m.ov.head
 			if m.ov.kind == ovUltraModel {
 				a.empty = "no models match"
@@ -188,7 +204,7 @@ func (m *model) overlayKey(key string) (handled bool, cmd tea.Cmd) {
 			return false, nil // type the replacement instruction into the normal input line
 		}
 		if decision := m.approvalKey(key); decision != "" {
-			if decision == "steer" {
+			if decision == "steer" || decision == "other" {
 				m.approvalCompose = true
 				m.input.SetValue("")
 				m.input.CursorEnd()
@@ -216,9 +232,20 @@ func (m *model) overlayKey(key string) (handled bool, cmd tea.Cmd) {
 		return true, nil
 	case "enter":
 		return true, m.chooseOverlay()
+	case "d":
+		if m.ov.kind == ovSessions {
+			return true, m.askDeleteSession()
+		}
 	case "esc":
 		if m.ov.kind.isUltra() {
 			m.ultraCancel("Ultra-Coding cancelled. Nothing was changed.")
+		}
+		if m.ov.kind == ovDeleteSession { // backing out of the question goes back to the list
+			m.ov = overlay{}
+			if m.cl != nil {
+				return true, sessionsCmd(m.cl)
+			}
+			return true, nil
 		}
 		m.ov = overlay{}
 		if searchable {
@@ -269,6 +296,11 @@ func (m *model) chooseOverlay() tea.Cmd {
 		return loadCmd(m.cl, it.id, m.cwd)
 	case ovStop:
 		return procCmd(m.cl, it.id, "stop")
+	case ovDeleteSession:
+		if it.id != "yes" {
+			return sessionsCmd(m.cl) // "No": back to the list, nothing was changed
+		}
+		return deleteSessionCmd(m.cl, o.target, o.targetTitle)
 	case ovUltraWarn:
 		if it.id != "agree" {
 			m.ultraCancel("Ultra-Coding cancelled. Nothing was changed.")
@@ -297,21 +329,19 @@ func (m *model) click(x, y int) (bool, tea.Cmd) {
 	bodyH := m.bodyHeight()
 	if m.approval != nil {
 		lines := m.approvalLines(w, bodyH, st)
-		n := len(approvalOptions)
-		if m.approval.Tool == "oauth_connect" || m.approval.Tool == "switch_model" {
-			n = 3
-		}
+		options := approvalOptionsFor(m.approval)
+		n := len(options)
 		i := y - 1 - (bodyH - len(lines)) - (len(lines) - n) // the options are the last n lines
 		if i < 0 || i >= n {
 			return true, nil // clicks elsewhere do nothing while the agent waits
 		}
-		if approvalOptions[i].decision == "steer" {
+		if options[i].decision == "steer" || options[i].decision == "other" {
 			m.approvalCompose = true
 			m.input.SetValue("")
 			m.input.CursorEnd()
 			return true, nil
 		}
-		return true, m.decide(approvalOptions[i].decision)
+		return true, m.decide(options[i].decision)
 	}
 	a, ok := m.active(w, st)
 	if !ok {
@@ -397,6 +427,43 @@ func (m *model) openSessions(list []proto.SessionInfo) {
 		return
 	}
 	m.ov = overlay{kind: ovSessions, items: items}
+}
+
+// askDeleteSession opens the confirmation for the selected row of the sessions list. The answer that
+// is selected at first is "No": a stray enter must not delete anything.
+func (m *model) askDeleteSession() tea.Cmd {
+	items := m.overlayItems()
+	if m.ov.sel < 0 || m.ov.sel >= len(items) {
+		return nil
+	}
+	it := items[m.ov.sel]
+	title := it.label()
+	extra := ""
+	if m.sess != nil && it.id == m.sess.ID {
+		extra = " It is the session that is open now: a new one will be started."
+	}
+	m.ov = overlay{
+		kind: ovDeleteSession,
+		head: "delete this session? ↑↓ select · enter confirm · esc back",
+		text: fmt.Sprintf("Are you sure you want to delete \u201c%s\u201d? The conversation and the files that the agent saved for it (the context of earlier internal sessions, notes) will be removed for good. This cannot be undone.%s",
+			shorten(title, 60), extra),
+		items:       []pickItem{{id: "no", title: "No, keep it"}, {id: "yes", title: "Yes, delete it"}},
+		target:      it.id,
+		targetTitle: title,
+	}
+	return nil
+}
+
+// sessionDeletedMsg is the answer of the backend to a deletion asked for with the d key.
+type sessionDeletedMsg struct {
+	id, title string
+	err       error
+}
+
+func deleteSessionCmd(cl *client.Client, id, title string) tea.Cmd {
+	return func() tea.Msg {
+		return sessionDeletedMsg{id: id, title: title, err: cl.DeleteSession(id)}
+	}
 }
 
 // procsRunning is the text for the side panel: names of the running servers.

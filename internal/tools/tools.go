@@ -41,6 +41,7 @@ func NewRegistry(workspace string) *Registry {
 		&editFile{ws: workspace},
 		&runShell{ws: workspace},
 		&webFetch{},
+		&askUser{},
 	} {
 		r.Add(t)
 	}

@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -26,7 +27,13 @@ import (
 
 const (
 	defaultTTL     = 60 * time.Second
-	defaultTimeout = 6 * time.Second
+	defaultTimeout = 10 * time.Second
+	// partialTTL is how long a snapshot is kept when some provider could not be listed because of a
+	// passing failure: those providers are asked again soon, the others are not asked at all.
+	partialTTL = 5 * time.Second
+	// listAttempts is how many times one provider is asked for its list in one pass before it is reported
+	// as unreachable (a small break of the connection must not drop a provider).
+	listAttempts = 3
 )
 
 // Model is one model offered by a provider.
@@ -47,6 +54,7 @@ type ProviderResult struct {
 	// really does not exist (true for Ollama and Gemini, whose lists are complete).
 	Listed        bool
 	Authoritative bool
+	Stale         bool   // the last successful list is retained after a temporary listing failure
 	Skipped       string // "no key" | "disabled"
 	Error         string
 }
@@ -56,6 +64,12 @@ type Snapshot struct {
 	Models    []Model
 	Providers []ProviderResult
 	At        time.Time
+	// Sig tells which providers (names and addresses) the snapshot is for; a cache from another
+	// configuration is not used.
+	Sig string
+	// Partial: some provider could not be listed because of a failure that passes by itself. The snapshot
+	// is refreshed after partialTTL, and only for those providers.
+	Partial bool
 }
 
 func norm(name string) string {
@@ -165,6 +179,8 @@ type Catalog struct {
 	srvMu  sync.Mutex
 	srvAt  time.Time
 	srvOut []Server
+
+	cachePath string
 }
 
 // Server is a local model server that answers right now.
@@ -238,10 +254,78 @@ func (c *Catalog) Invalidate() {
 }
 
 func (c *Catalog) fresh() *Snapshot {
-	if c.snap != nil && !c.stale && time.Since(c.snap.At) < c.TTL {
+	if c.snap == nil || c.stale {
+		return nil
+	}
+	ttl := c.TTL
+	if c.snap.Partial {
+		ttl = min(ttl, partialTTL)
+	}
+	if time.Since(c.snap.At) < ttl {
 		return c.snap
 	}
 	return nil
+}
+
+// sig identifies the providers of the configuration.
+func (c *Catalog) sig() string {
+	var b strings.Builder
+	for _, p := range c.cfg.Providers {
+		b.WriteString(p.Name + "=" + p.BaseURL + ";")
+	}
+	return b.String()
+}
+
+// UseCache keeps the last lists on disk, so that after a restart of Relay a provider that cannot be reached
+// at that moment still has the models it had last time (instead of vanishing from every picker, OpenCode's
+// included). The saved lists are only a fallback: a fresh list always wins.
+func (c *Catalog) UseCache(path string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cachePath = path
+	if c.snap != nil {
+		return
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var s Snapshot
+	if json.Unmarshal(b, &s) != nil || s.Sig != c.sig() {
+		return
+	}
+	s.At = time.Time{} // it is old: the first look refreshes it
+	s.Partial = true
+	c.snap = &s
+}
+
+// saveCache writes the snapshot to the cache file (best effort).
+func (c *Catalog) saveCache(s *Snapshot) {
+	c.mu.Lock()
+	path := c.cachePath
+	c.mu.Unlock()
+	if path == "" || s == nil {
+		return
+	}
+	listed := false
+	for _, r := range s.Providers {
+		if r.Listed {
+			listed = true
+		}
+	}
+	if !listed {
+		return
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		if os.Rename(tmp, path) != nil {
+			_ = os.Remove(tmp)
+		}
+	}
 }
 
 // Warm starts a background refresh if the snapshot is missing or outdated.
@@ -263,6 +347,8 @@ func (c *Catalog) Warm() {
 func (c *Catalog) Get(ctx context.Context, force bool) *Snapshot {
 	c.mu.Lock()
 	gen := c.gen
+	previous := c.snap
+	wasStale := c.stale
 	if !force {
 		if s := c.fresh(); s != nil {
 			c.mu.Unlock()
@@ -282,14 +368,145 @@ func (c *Catalog) Get(ctx context.Context, force bool) *Snapshot {
 	inv := c.inv
 	c.mu.Unlock()
 
-	s := c.fetch(ctx)
+	var s *Snapshot
+	if !force && !wasStale && previous != nil && previous.Partial && previous.Sig == c.sig() && !previous.At.IsZero() {
+		s = c.refetchFailed(ctx, previous) // only the providers that failed: the others are not asked again
+	} else {
+		s = c.fetch(ctx)
+	}
+	retainLastKnownModels(previous, s)
+	s.Partial = anyTemporaryFailure(s)
+	s.Sig = c.sig()
 
 	c.mu.Lock()
 	c.snap = s
 	c.gen++
 	c.stale = c.inv != inv // keys changed during the fetch: fetch again next time
 	c.mu.Unlock()
+	c.saveCache(s)
 	return s
+}
+
+// Complete is Get that waits, up to wait, until every provider that can be reached has been listed: it
+// asks again the providers that failed for a passing reason (every second and a half) instead of handing
+// out a partial list. The programs that take the list once, at their start (OpenCode, Aider), use it.
+func (c *Catalog) Complete(ctx context.Context, wait time.Duration) *Snapshot {
+	deadline := time.Now().Add(wait)
+	s := c.Get(ctx, false)
+	for s.Partial && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return s
+		case <-time.After(1500 * time.Millisecond):
+		}
+		c.mu.Lock()
+		if c.snap != nil && c.snap.Partial {
+			c.snap.At = time.Now().Add(-partialTTL - time.Second) // due now
+		}
+		c.mu.Unlock()
+		s = c.Get(ctx, false)
+	}
+	return s
+}
+
+// anyTemporaryFailure: some provider could not be listed for a reason that passes by itself.
+func anyTemporaryFailure(s *Snapshot) bool {
+	for _, r := range s.Providers {
+		if r.Skipped == "" && (!r.Listed || r.Stale) && temporaryListingFailure(r.Error) {
+			return true
+		}
+	}
+	return false
+}
+
+// refetchFailed lists again only the providers that failed last time for a passing reason and keeps
+// the result of the others.
+func (c *Catalog) refetchFailed(ctx context.Context, prev *Snapshot) *Snapshot {
+	redo := map[string]bool{}
+	for _, r := range prev.Providers {
+		if r.Skipped == "" && (!r.Listed || r.Stale) && temporaryListingFailure(r.Error) {
+			redo[r.Name] = true
+		}
+	}
+	provs := c.cfg.Providers
+	results := make([]ProviderResult, len(provs))
+	lists := make([][]Model, len(provs))
+	var wg sync.WaitGroup
+	for i, p := range provs {
+		if !redo[p.Name] {
+			if r, ok := prev.Result(p.Name); ok {
+				results[i] = r
+				lists[i] = prev.Pick(p.Name, 1<<30)
+				continue
+			}
+		}
+		wg.Add(1)
+		go func(i int, p config.Provider) {
+			defer wg.Done()
+			results[i], lists[i] = c.one(ctx, p)
+		}(i, p)
+	}
+	wg.Wait()
+	s := &Snapshot{Providers: results, At: time.Now()}
+	for _, l := range lists {
+		s.Models = append(s.Models, l...)
+	}
+	return s
+}
+
+// retainLastKnownModels prevents a transient provider outage from emptying every
+// model picker (including OpenCode's gateway-backed picker). A successful fresh
+// listing always wins; missing credentials and authorization failures never reuse
+// stale models, because those indicate that the account is no longer usable.
+func retainLastKnownModels(previous, current *Snapshot) {
+	if previous == nil || current == nil {
+		return
+	}
+	for i := range current.Providers {
+		r := &current.Providers[i]
+		if r.Listed || r.Skipped != "" || !temporaryListingFailure(r.Error) {
+			continue
+		}
+		old, ok := previous.Result(r.Name)
+		if !ok || !old.Listed {
+			continue
+		}
+		models := previous.Pick(r.Name, 1<<30)
+		if len(models) == 0 {
+			continue
+		}
+		current.Models = append(current.Models, models...)
+		r.Listed = true
+		r.Authoritative = old.Authoritative
+		r.Count = len(models)
+		r.Stale = true
+	}
+}
+
+// temporaryListingFailure: the listing failed for a reason that passes by itself (a timeout, a broken
+// connection, a cut answer, 408, 429, 5xx). A missing key, a refused key and the other mistakes of the
+// request (400, 404, ...) do not pass, so the old list is not reused for them.
+func temporaryListingFailure(message string) bool {
+	v := strings.ToLower(strings.TrimSpace(message))
+	if v == "" {
+		return false
+	}
+	for _, w := range []string{"unauthorized", "forbidden", "invalid api key", "incorrect api key", "no key", "no api key"} {
+		if strings.Contains(v, w) {
+			return false
+		}
+	}
+	if i := strings.Index(v, "http 4"); i >= 0 {
+		code := v[i+5:]
+		if len(code) >= 3 {
+			switch code[:3] {
+			case "408", "429":
+				return true
+			}
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Catalog) fetch(ctx context.Context) *Snapshot {
@@ -332,33 +549,57 @@ func (c *Catalog) one(ctx context.Context, p config.Provider) (ProviderResult, [
 		keys = []string{""} // a local server without a key
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
-	defer cancel()
-	// Try the keys in turn: one of several may be wrong or expired.
+	// Try the keys in turn (one of several may be wrong or expired); a failure that passes by itself is
+	// tried again after a short pause, so that a small break of the connection does not drop the provider.
 	var names []string
-	var err, firstErr error
-	for _, key := range keys {
-		switch res.Style {
-		case "ollama":
-			names, err = c.ollama(ctx, p, key)
-		case "gemini":
-			names, err = c.gemini(ctx, p, key)
-		case "anthropic":
-			names, err = c.anthropic(ctx, p, key)
-		default:
-			names, err = c.openai(ctx, p, key)
+	ok := false
+	for attempt := 0; attempt < listAttempts && !ok; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Duration(attempt) * 250 * time.Millisecond):
+			}
+			if ctx.Err() != nil {
+				break
+			}
 		}
-		if err == nil {
+		actx, cancel := context.WithTimeout(ctx, c.Timeout)
+		var firstErr error
+		for _, key := range keys {
+			var err error
+			switch res.Style {
+			case "ollama":
+				names, err = c.ollama(actx, p, key)
+			case "gemini":
+				names, err = c.gemini(actx, p, key)
+			case "anthropic":
+				names, err = c.anthropic(actx, p, key)
+			default:
+				names, err = c.openai(actx, p, key)
+			}
+			if err == nil {
+				ok = true
+				break
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+		if !ok {
+			res.Error = describe(actx, firstErr)
+		}
+		cancel()
+		if !ok && !temporaryListingFailure(res.Error) {
 			break
 		}
-		if firstErr == nil {
-			firstErr = err
-		}
 	}
-	if err != nil {
-		res.Error = describe(ctx, firstErr)
+	if !ok {
+		if res.Error == "" {
+			res.Error = "timed out"
+		}
 		return res, nil
 	}
+	res.Error = ""
 
 	res.Listed = true
 	res.Authoritative = res.Style == "ollama" || res.Style == "gemini"

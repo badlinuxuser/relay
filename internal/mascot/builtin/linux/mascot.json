@@ -1,0 +1,5 @@
+{
+  "name": "Linux",
+  "description": "Tux, the Linux penguin. It blinks: a folder of two pictures (1.png open eyes, 2.png closed), the time of each in frame_ms.",
+  "frame_ms": { "1.png": 3600, "2.png": 160 }
+}

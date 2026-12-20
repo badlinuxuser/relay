@@ -1,0 +1,5 @@
+{
+  "name": "Claude",
+  "description": "The orange Claude Code mascot. It blinks: a folder of two pictures (1.png open eyes, 2.png squint), the time of each in frame_ms.",
+  "frame_ms": { "1.png": 3200, "2.png": 160 }
+}

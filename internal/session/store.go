@@ -32,11 +32,21 @@ type Session struct {
 	Team []string `json:"team,omitempty"`
 
 	// Spent in this session (tokens and cost in USD), kept with it so they come back when it is opened again.
-	TokensIn  int                `json:"tokens_in"`
-	TokensOut int                `json:"tokens_out"`
-	Cost      float64            `json:"cost"`
-	LastIn    int                `json:"last_in"` // prompt size of the newest request: the context the conversation uses now
-	Messages  []provider.Message `json:"messages"`
+	TokensIn  int     `json:"tokens_in"`
+	TokensOut int     `json:"tokens_out"`
+	Cost      float64 `json:"cost"`
+	LastIn    int     `json:"last_in"` // prompt size of the newest request: the context the conversation uses now
+	// Messages is the whole conversation, as the user sees it in the list and when it is opened again.
+	// The model does not always get all of it, see Segment.
+	Messages []provider.Message `json:"messages"`
+
+	// Context handoff. When the conversation grows too big for the model, the agent moves on to a new
+	// internal session ("segment"): Messages is kept whole, but the model starts again from Handoff (a
+	// saved summary; the full earlier transcript is in the scratch folder) and from Messages[SegStart:].
+	// For the user nothing changes: it is still one session.
+	Segment  int    `json:"segment,omitempty"`   // how many times the context was handed over
+	SegStart int    `json:"seg_start,omitempty"` // the first message that the model still sees as it was
+	Handoff  string `json:"handoff,omitempty"`   // the summary the current segment starts from
 
 	// Run защищает сессию: одновременно идёт только один запрос.
 	Run sync.Mutex `json:"-"`
@@ -73,6 +83,24 @@ func newID() string {
 	return time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b[:])
 }
 
+// TmpDir is the scratch folder of a session: the agent keeps its own files there (notes, the saved context
+// of earlier internal sessions). It lives next to the session file and goes when the session is deleted.
+func (s *Store) TmpDir(id string) string {
+	if id == "" || strings.ContainsAny(id, `/\.`) {
+		return ""
+	}
+	return filepath.Join(s.dir, id+".tmp")
+}
+
+// EnsureTmp makes the scratch folder of a session if it is not there yet and returns its path.
+func (s *Store) EnsureTmp(id string) (string, error) {
+	d := s.TmpDir(id)
+	if d == "" {
+		return "", fmt.Errorf("bad session id")
+	}
+	return d, os.MkdirAll(d, 0o700)
+}
+
 func (s *Store) Create(mode, workspace string) *Session {
 	now := time.Now()
 	sess := &Session{
@@ -83,6 +111,7 @@ func (s *Store) Create(mode, workspace string) *Session {
 	s.cache[sess.ID] = sess
 	s.mu.Unlock()
 	_ = s.Save(sess)
+	_, _ = s.EnsureTmp(sess.ID)
 	return sess
 }
 
@@ -123,6 +152,7 @@ type Summary struct {
 	Mode      string
 	Updated   time.Time
 	Messages  int
+	Segment   int // how many times the context was handed over to a new internal session
 	TokensIn  int
 	TokensOut int
 	Cost      float64
@@ -146,10 +176,19 @@ func (s *Store) Delete(id string) error {
 	delete(s.cache, id)
 	s.mu.Unlock()
 	err := os.Remove(filepath.Join(s.dir, id+".json"))
-	if os.IsNotExist(err) {
+	tmp := s.TmpDir(id)
+	_, statErr := os.Stat(tmp)
+	if os.IsNotExist(err) && statErr != nil {
 		return fmt.Errorf("session %q not found", id)
 	}
-	return err
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	// the scratch folder of the agent goes with the session
+	if rerr := os.RemoveAll(tmp); rerr != nil {
+		return fmt.Errorf("the session is deleted, but its scratch folder %s could not be removed: %w", tmp, rerr)
+	}
+	return nil
 }
 
 // List возвращает сессии с диска, новые первыми.
@@ -168,7 +207,7 @@ func (s *Store) List() []Summary {
 		if err != nil {
 			continue
 		}
-		out = append(out, Summary{ID: sess.ID, Title: sess.Title, Mode: sess.Mode, Updated: sess.Updated, Messages: len(sess.Messages),
+		out = append(out, Summary{ID: sess.ID, Title: sess.Title, Mode: sess.Mode, Updated: sess.Updated, Messages: len(sess.Messages), Segment: sess.Segment,
 			TokensIn: sess.TokensIn, TokensOut: sess.TokensOut, Cost: sess.Cost})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })

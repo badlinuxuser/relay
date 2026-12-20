@@ -1,5 +1,111 @@
 # Changelog
 
+## Unreleased — Context kept across internal sessions, deleting sessions with `d`
+
+- **A conversation that grows too big for the model no longer loses its beginning.** Relay saves the whole earlier transcript to the session's scratch folder (`<home>/sessions/<id>.tmp/context/segment-NNN.md`), asks the model for a summary, and starts a new *internal* session from that summary plus the newest messages. The user still sees one session with its whole history; the model gets the summary and may read the saved transcript with `scratch_read`. If the model cannot write the summary, Relay writes a plain digest itself.
+- **Each session has a scratch folder for the agent** (`scratch_list`, `scratch_read`, `scratch_write`, `scratch_edit`: outside the workspace, no approval, one folder per session). Deleting a session — from `/sessions`, the settings page, or "delete all" — deletes the folder too.
+- **Settings → Context:** switch the automatic change on or off, and choose *Auto* (about 60% of the model's window) or a set size in tokens (4000–2000000, never above a window that is known). The window is the model's `context` from `config.toml`, or what the provider itself reports: when a provider refuses a request as too long, Relay reads the limit from the error, remembers it for that model, saves the context and repeats the request instead of showing the error. With the switch off the old behaviour stays (old tool results shortened, oldest messages left out).
+- **OpenCode Zen and Go are shown together.** They stay two providers (their own addresses and model lists), but `opencode-go` now has `card = "opencode"`: the keys page has one *opencode* card (the key is entered there; before, the key field ended up on the opencode-go card) with the number of models of both, and `/models` lists them in one group *opencode*, the Go models marked `go`. Model ids (`opencode-go/...`) and routing are unchanged. An older `config.toml` gets the same grouping without any edit.
+- **`/sessions`: `d` deletes the selected session** after a question (*No* is preselected; backing out returns to the list). Deleting the open session starts a new one.
+
+## 0.5.4 — Failures that pass by themselves, complete model lists, OpenCode provider
+
+### Errors, retries and switching models
+
+- **A 503 from Gemini ("This model is currently experiencing high demand") is no longer the end of the request.** Only limits, billing and authorisation counted as failures worth another try; a `500`, `502`, `503`, `504`, `529`, a timeout or a broken connection ended the request with the raw JSON of the error. Such failures are now *transient*: the same model is asked again after 1, 2 and 4 seconds (or the `Retry-After` / `retryDelay` the provider sent, up to 20 s), each pause announced in the chat; nothing is retried once part of the answer was shown (it would be repeated). Gemini's `[{"error": ...}]` bodies are read like the others, so the message is readable.
+- **A limit on one provider no longer leaves nothing to send a request to.** After the models of the chosen provider the router now offers the rest of the `default_model` / `fallback` chain (other providers), skipping providers without a key or resting; every switch still asks first. Before, a Gemini quota error meant every request failed until the cooldown ended, because only the same provider's models were ever tried.
+- A rate-limited key rests for as long as the provider says instead of a fixed two minutes; a daily quota rests half an hour. Errors that come inside a `200` stream keep their real status.
+
+### Thinking per mode
+
+- Four distinct levels: `small` low, `medium` medium, `hard` high, `maximum` **xhigh** (it was `high`, the same as `hard`). A model that refuses `xhigh` is asked for `high` and remembered; one with no reasoning setting is asked without it. Optional `temperature` per mode in `[modes.*]`; a model that refuses a temperature is asked again without it once.
+
+### Model lists (OpenCode, pickers)
+
+- A small break of the connection no longer drops half of the providers: a provider is asked again up to three times inside one pass (timeout 10 s), a failed provider is asked again after 5 seconds (and only it, the others are kept), and the last lists are kept on disk (`catalog-cache.json`) so that after a restart a provider that cannot be reached at that moment keeps the models it had.
+- Failures that do not pass (no key, 401, 403, 400, 404) are told apart from those that do (timeouts, cut answers, 408, 429, 5xx) by what they are, not by a list of phrases.
+- `relay start` takes the list with `/v1/models?complete=1`: the gateway waits up to ten seconds for a list without holes. OpenCode reads its model list once, at its start, and has no discovery of its own (that is a separate plugin); a list with holes at that moment stayed with it until the next launch.
+- New providers `opencode` (OpenCode Zen, `https://opencode.ai/zen/v1`, key from opencode.ai/auth or `OPENCODE_API_KEY`) and `opencode-go` (the subscription, `https://opencode.ai/zen/go/v1`, same key). Zen's Claude, GPT and Gemini models use other endpoints; use their makers' providers for those.
+
+### Agent
+
+- The agent answers in the language of the user. The instructions are in English and models followed them instead of the person; a rule that goes last in the system prompt now says to reply in the language of the latest message, whatever the tools and files are in.
+
+## 0.5.3 — OpenCode model catalogue recovery
+
+- OpenCode's Relay provider now uses the current `providers` / `package` / `settings` configuration shape and enables OpenAI-format live model discovery from Relay's `/v1/models` endpoint. The startup model snapshot remains as a compatibility fallback, while discovery can refresh the catalogue after a provider outage or when an OpenCode server stays running across a catalogue change.
+- Model entries use OpenCode's current `capabilities.tools` field, so tool support is declared using the current model schema.
+- Added regression coverage for a 444-model OpenRouter-style catalogue, nested provider/model IDs, live discovery, and replacement of inherited environment values.
+
+
+## 0.5.3 — post-build and launcher integration corrections
+
+- The background daemon now records a SHA-256 fingerprint of the executable that started it. A rebuilt binary with the same `0.5.3` version is detected and replaces the older daemon on the next `relay` command; this is important for same-version `make install` workflows and newly embedded mascot packs.
+- OpenCode launch now replaces inherited Relay/OpenCode environment entries instead of appending duplicate keys, preventing stale shell values from overriding the generated gateway configuration.
+- Added regression coverage for executable fingerprints and OpenCode environment de-duplication.
+
+
+## 0.5.3 — Working Claude Code and Codex launchers, mascot packs, current config
+
+### Reliability fixes
+
+- Incomplete streamed tool arguments are now validated before execution and before being added to conversation history. If a provider closes a stream mid-call without a `length` finish reason, Relay discards the malformed call and asks the model to regenerate it. This prevents follow-up OpenAI/OpenRouter requests from failing with `EOF while parsing an object`.
+- If an OpenAI-compatible or Anthropic stream closes before a terminal event, Relay no longer treats a partial answer as complete. It asks the model to continue from the last complete part; a connection failure before any output remains eligible for normal provider fallback.
+- A temporary model-listing outage (network timeout, connection failure, HTTP 429 or 5xx) no longer empties the available model catalogue. Relay keeps the last successful list and marks that provider result as stale. Missing credentials and authorization failures do not reuse stale models.
+- Missing files from bundled mascot packs are restored on startup even if an older seed manifest recorded them. This repairs partial installs and stale manifests that otherwise could permanently hide the Linux/Tux mascot. User-edited mascot files are still preserved.
+
+
+### Launchers and the gateway
+
+- **Claude Code no longer sees a blind "502 Bad Gateway".** A request that the provider refuses (a bad parameter, a prompt that does not fit, "no endpoints found that support tool use", ...) now reaches the client as a `400` carrying the provider's own words, instead of a `502` that Claude Code retried ten times without showing the reason. Real provider outages stay `502`; rate limits stay `429`.
+- Provider error bodies are read for their message (OpenAI, OpenRouter with the upstream provider's text, Ollama), not forwarded as raw JSON. An error that arrives *inside* a stream with `200 OK` (OpenRouter's way of saying 429/402/502) keeps its real status, so rate limits and key rotation work for it.
+- A model with a smaller window than the `max_tokens` Claude Code asks for (32000+) is asked once more with `max_tokens` 8192 instead of failing. `$schema` is removed from tool parameters, which several providers reject.
+- Failed gateway requests are written to `relayd.log` (endpoint, model, status, reason).
+- Programs started by `relay start` get `NO_PROXY=127.0.0.1,localhost,::1`: with `HTTP_PROXY` set, a proxy was asked to reach the local gateway and answered 502 itself.
+- **Codex:** `/v1/responses` now really streams (text and reasoning are sent as the model writes; before, the whole answer was held back until the model finished, so a slow local model looked like a request that never left). Codex's history items that only OpenAI understands (earlier `reasoning`, `web_search_call`, ...) are skipped instead of failing the second turn. All system/developer messages are merged into one leading system message (Qwen, Llama, Gemma templates refuse the others). A failure after the stream has started is sent as `response.failed`.
+- **Codex has Relay's model picker** (`relay start codex`), the same as Claude Code's. Codex's own `/model` list is OpenAI's catalogue; choosing `gpt-5.5` there gave the 404 in the screenshot. The 404 now says to choose the model in Relay's picker. Use `--model <id>` to skip the picker.
+- The picker is redone in Relay's style (green accent, quiet full-width highlight, search-as-you-type, mouse) and **centred on the screen** instead of pressed to the corner; it follows the window size. Claude Code's four role pickers show the step (1/4) and start on the previous choice. The colours follow the interface: the frame, the marker and the highlight of the chosen row (a tint of the accent, no longer grey) take the colour of the mode of new sessions (`default_mode`: green, purple, red, blue). The same goes for the chosen row in the lists of the interface itself (`/models` and the other pickers, the answer buttons, the agent's questions): it was grey in every mode, it is now a tint of the mode's accent.
+- Fixed `relay start`'s error text for an unknown role model (a literal `\n` was printed).
+
+### Mascots
+
+- New `mascots` folder in the Relay folder. Relay writes the base mascots there: `claude` (the orange Claude Code mascot) and `linux` (Tux), both pixel pictures on the 44x36 canvas of the built-in `relay` sprite with a blink animation; with the built-in `relay` they are the three base mascots. Seeding never overwrites your edits, and picks up new files and folders within a few seconds.
+- Mascots can be text art (`.txt`), pictures (`.png`, `.jpg`, drawn with half-block pixels, shrunk to fit), animated GIFs, folders of frames, and a picture or folder of frames per mood; `mascot.json` sets the name, fps and the time of each frame. See the README.
+- `mascot_name` in `settings.json` selects one (by name, or by a path to a file or folder). The `/settings` page has a mascot picker with live previews. It replaces the duplicate "Mascot block" switch (`sidebar_sections.mascot`), which is removed; old files are migrated, and the new keys are written into the file so they can be edited.
+
+- With the `claude` mascot chosen, the small mode is orange (interface and launcher). The mascot picture is drawn up to 44 columns wide, like the `relay` sprite.
+
+### Config
+
+- `config.toml` written by 0.4.x (modes that list models) is rewritten in the current form once, keeping providers, models, processes, MCP servers, presets and limits; the lists of models become `default_model` and `fallback`. The old file is kept as `config.toml.bak-<time>`. A file of the current form is never touched.
+- `config.example.toml` next to `config.toml` is refreshed on every start: the current documented example. The header of the example says where the interface preferences live.
+
+### Verification status
+
+- The reliability fixes add regression tests for truncated tool-call arguments, transient provider listing failures and restoration of bundled mascot frames. `gofmt` and the repository's brace-balance and duplicate-declaration checks pass. Full Go tests/build remain unverified in this environment because Go 1.24.2 and Go modules cannot be downloaded; run `go build ./... && go test ./...` locally.
+
+## 0.5.2 — TUI refinement, MCP diagnostics, launcher documentation
+
+- Refined selection lists with a quiet, full-width active-row highlight inspired by modern terminal UIs.
+- Added a compact launcher startup banner with the Relay ASCII mark, selected launcher, usable provider count, model count and local gateway address.
+- Reduced the visual weight of the post-answer actions; the UltraCode action is now a compact label instead of a large animated wordmark.
+- Reworked approval copy to read as a neutral confirmation request rather than an error state. Decline and skip results are returned to the model as normal tool results, so the task can continue without a red error marker.
+- Added the `ask_user` agent tool for structured clarification: 2-6 selectable answers, optional custom answer, and skip. Questions use the same keyboard/mouse list interaction as other Relay choices.
+- Added optional static ASCII mascot art through `settings.json` (`mascot_art`). Empty value keeps the animated built-in mascot. Added ready-to-copy Relay, Claude, Codex and Linux art files under `assets/logos/`.
+- `relay mcp test <id>` now uses Relay's existing OAuth sign-in flow when a remote MCP responds with an authorization challenge, then retries the MCP handshake once.
+- Added temporary API-key testing for HTTP MCP servers: `relay mcp test <id> --api-key-stdin [--api-key-header Authorization]` (reads the key from stdin; avoids shell history and does not save it). The supplied key is used only for that test and is not saved.
+- Split launcher documentation into `RELAY.md`; the main README now focuses on Relay as a local-first AI workstation, installation, core capabilities, protocols and security.
+- Refreshed README badges, added launcher badges and a screenshot placeholder.
+- Removed the obsolete `PROJECT.md`; release history and current user-facing capabilities are documented in README and CHANGELOG.
+- Added a searchable Relay model picker before Claude Code starts. It lets the user fill Default, Opus, Sonnet and Haiku from the full gateway catalogue; `--model` still maps one model to all four roles, and individual role flags support scripted setups.
+- Added the OpenAI Responses API gateway endpoint (`POST /v1/responses`) for Codex CLI text and function-calling flows, including streaming completion events.
+- Added `relay start codex`, which supplies a temporary Codex provider configuration through CLI overrides and routes it to the local Responses endpoint without editing the user's Codex config.
+
+### Verification status
+
+- `gofmt` completed.
+- `go test ./...` could not run: the environment has Go 1.23.2, while the project requires Go 1.24.2; toolchain and module downloads are blocked by network access. No successful full build is claimed.
+
 ## 0.5.1 — Unified launcher start and model selection
 
 - Added `relay start --list` to show known launchers, installation status and the models exposed by the local gateway.

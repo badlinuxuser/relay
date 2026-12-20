@@ -73,6 +73,7 @@ func New(cfg *config.Config, home, token string) *Server {
 	ks := keystore.Open(filepath.Join(home, "keys.json"))
 	rt := router.New(cfg, tr, ks)
 	cat := catalog.New(cfg, rt.Keys)
+	cat.UseCache(filepath.Join(home, "catalog-cache.json"))
 	rt.SetCatalog(cat)
 	if err := config.EnsureLayout(home); err != nil {
 		log.Printf("cannot create the extension folders in %s: %v", home, err)
@@ -81,7 +82,7 @@ func New(cfg *config.Config, home, token string) *Server {
 	if res, err := seed.Run(home, skills.BuiltinFS()); err != nil {
 		log.Printf("could not write some default files to %s: %v", home, err)
 	} else if n := len(res.Created) + len(res.Updated) + len(res.Removed); n > 0 {
-		log.Printf("default skills and prompts: %d files made, updated or removed in %s", n, home)
+		log.Printf("default skills, prompts and mascots: %d files made, updated or removed in %s", n, home)
 	}
 	mcp.ClientVersion = proto.Version
 	legacy := map[string]mcp.ServerConfig{} // the old [[mcp]] section of config.toml keeps working
@@ -115,9 +116,22 @@ func New(cfg *config.Config, home, token string) *Server {
 	s.mcp.SetOAuth(s.broker, s.redirectURI)
 	s.builder = &builder.Builder{Home: home, MCP: s.mcp, Skills: s.skills, Callback: s.redirectURI}
 	s.agent = &agent.Agent{Cfg: cfg, Router: rt, Extra: s.extraTools, Skills: s.skills, Auth: s.mcp,
-		Suggest:    func() bool { return s.set.Get().SuggestTools },
-		TeamTools:  s.teamTools,
-		TeamPrompt: s.teamPrompt,
+		Suggest: func() bool { return s.set.Get().SuggestTools },
+		Context: func() agent.ContextPolicy {
+			c := s.set.Get().ContextSwitch
+			return agent.ContextPolicy{Enabled: c.Enabled, Auto: c.Auto, Tokens: c.Tokens}
+		},
+		TmpDir: func(sess *session.Session) string {
+			d, err := s.store.EnsureTmp(sess.ID)
+			if err != nil {
+				log.Printf("cannot make the scratch folder of session %s: %v", sess.ID, err)
+				return ""
+			}
+			return d
+		},
+		Save:         func(sess *session.Session) { _ = s.store.Save(sess) },
+		TeamTools:    s.teamTools,
+		TeamPrompt:   s.teamPrompt,
 		BeforeFinish: s.teamNudge,
 		FileTools: func(ws string) []tools.Tool {
 			list, _ := tools.LoadFileTools(config.ToolsDir(home), ws)
@@ -183,6 +197,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/sessions/{id}", s.handleDeleteSession)
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	mux.HandleFunc("POST /api/settings", s.handleSetSettings)
+	mux.HandleFunc("GET /api/mascots", s.handleMascotList)
+	mux.HandleFunc("GET /api/mascots/{id}/preview", s.handleMascotPreview)
 	mux.HandleFunc("POST /api/sessions", s.handleCreateSession)
 	mux.HandleFunc("GET /api/sessions/{id}", s.handleGetSession)
 	mux.HandleFunc("POST /api/sessions/{id}/settings", s.handleSettings)
@@ -222,6 +238,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/models", s.handleGatewayModels)
 	mux.HandleFunc("GET /v1/models/{id...}", s.handleGatewayModel)
 	mux.HandleFunc("POST /v1/chat/completions", s.handleGatewayChat)
+	mux.HandleFunc("POST /v1/responses", s.handleGatewayResponses)
 	mux.HandleFunc("POST /v1/messages", s.handleAnthropicMessages)
 	mux.HandleFunc("POST /v1/messages/count_tokens", s.handleAnthropicCount)
 	return s.auth(mux)
@@ -339,7 +356,7 @@ func sessionInfo(sess *session.Session, withMessages bool) proto.SessionInfo {
 		ID: sess.ID, Title: sess.Title, Mode: sess.Mode, Model: sess.Model,
 		Preset: sess.Preset, Agent: sess.Agent, Workspace: sess.Workspace, Updated: sess.Updated,
 		TokensIn: sess.TokensIn, TokensOut: sess.TokensOut, Cost: sess.Cost, Context: sess.LastIn,
-		Team: sess.Team,
+		Team: sess.Team, Segment: sess.Segment,
 	}
 	if withMessages {
 		si.Messages = sess.Messages
@@ -367,10 +384,14 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		st.DefaultModel, st.DefaultChain = chain[0], chain
 	}
 	for _, m := range s.cfg.Models {
-		st.Models = append(st.Models, proto.ModelInfo{
+		mi := proto.ModelInfo{
 			ID: m.ID, Provider: m.Provider, Name: m.Name, Tier: m.Tier,
 			Tools: m.Tools, PriceIn: m.PriceIn, PriceOut: m.PriceOut,
-		})
+		}
+		if p, ok := s.cfg.ProviderByName(m.Provider); ok {
+			mi.Group, mi.Variant = groupOf(p), p.Variant()
+		}
+		st.Models = append(st.Models, mi)
 	}
 	for _, p := range s.cfg.OrderedProviders() {
 		total, avail, needs := s.router.KeyStats(p.Name)
@@ -418,7 +439,7 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	out := []proto.SessionInfo{}
 	for _, sm := range s.store.List() {
 		out = append(out, proto.SessionInfo{ID: sm.ID, Title: sm.Title, Mode: sm.Mode, Updated: sm.Updated,
-			TokensIn: sm.TokensIn, TokensOut: sm.TokensOut, Cost: sm.Cost})
+			TokensIn: sm.TokensIn, TokensOut: sm.TokensOut, Cost: sm.Cost, Segment: sm.Segment})
 	}
 	writeJSON(w, 200, out)
 }

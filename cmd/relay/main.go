@@ -26,7 +26,7 @@ Usage:
   relay stop                stop the background backend
   relay start <command>     run a supported launcher or any program through Relay (relay help start)
   relay start --list        list known launchers and available models
-                             opencode, openclaw, aider, claude, or your own command
+                             opencode, openclaw, aider, claude, codex, or your own command
   relay gateway [client]    address, key and setup to use your models from any program or app
   relay models              the models a program can use through the gateway
   relay daemon              run the backend in this terminal

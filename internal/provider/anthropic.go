@@ -179,7 +179,7 @@ func (c *Anthropic) once(ctx context.Context, key string, body []byte, emit func
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &Error{Provider: c.name, Msg: err.Error(), Retryable: true}
+		return &Error{Provider: c.name, Msg: err.Error(), Retryable: true, Transient: true}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -191,6 +191,8 @@ func (c *Anthropic) once(ctx context.Context, key string, body []byte, emit func
 	tools := map[int]*ToolCall{}
 	var usage Usage
 	finish := ""
+	messageStopped := false
+	responseStarted := false
 	for sc.Scan() {
 		line := sc.Text()
 		if !strings.HasPrefix(line, "data:") {
@@ -209,24 +211,28 @@ func (c *Anthropic) once(ctx context.Context, key string, body []byte, emit func
 			usage.In = ev.Message.Usage.InputTokens
 		case "content_block_start":
 			if ev.ContentBlock.Type == "tool_use" {
+				responseStarted = true
 				tools[ev.Index] = &ToolCall{ID: ev.ContentBlock.ID, Name: ev.ContentBlock.Name}
 			}
 		case "content_block_delta":
 			switch ev.Delta.Type {
 			case "text_delta":
 				if ev.Delta.Text != "" {
+					responseStarted = true
 					if err := emit(Event{Kind: EvText, Text: ev.Delta.Text}); err != nil {
 						return err
 					}
 				}
 			case "thinking_delta":
 				if ev.Delta.Thinking != "" {
+					responseStarted = true
 					if err := emit(Event{Kind: EvThinking, Text: ev.Delta.Thinking}); err != nil {
 						return err
 					}
 				}
 			case "input_json_delta":
 				if tc := tools[ev.Index]; tc != nil {
+					responseStarted = true
 					tc.Args += ev.Delta.PartialJSON
 				}
 			}
@@ -240,25 +246,50 @@ func (c *Anthropic) once(ctx context.Context, key string, body []byte, emit func
 				}
 				delete(tools, ev.Index)
 			}
+		case "message_stop":
+			messageStopped = true
 		case "message_delta":
 			if ev.Usage.OutputTokens > 0 {
 				usage.Out = ev.Usage.OutputTokens
 			}
 			if ev.Delta.StopReason == "max_tokens" {
 				finish = "length"
+			} else if ev.Delta.StopReason != "" {
+				finish = ev.Delta.StopReason
 			}
 		case "error":
 			low := strings.ToLower(ev.Error.Type + " " + ev.Error.Message)
+			over := strings.Contains(low, "overloaded") || strings.Contains(low, "api_error")
 			return &Error{Provider: c.name, Msg: ev.Error.Message,
 				RateLimited: strings.Contains(low, "rate_limit") || strings.Contains(low, "quota"),
-				Retryable:   strings.Contains(low, "overloaded") || strings.Contains(low, "rate_limit")}
+				Transient:   over,
+				Retryable:   over || strings.Contains(low, "rate_limit")}
 		}
 	}
-	if err := sc.Err(); err != nil {
+	if streamErr := sc.Err(); streamErr != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &Error{Provider: c.name, Msg: err.Error()}
+		if !messageStopped && finish == "" {
+			if !responseStarted {
+				return &Error{Provider: c.name, Msg: "the connection broke before the answer started: " + streamErr.Error(), Retryable: true, Transient: true}
+			}
+			if err := emit(Event{Kind: EvNotice, Tag: "info", Text: c.name + ": the connection broke during the answer; continuing from the last complete part"}); err != nil {
+				return err
+			}
+			if err := emit(Event{Kind: EvFinish, Text: "interrupted"}); err != nil {
+				return err
+			}
+			finish = "interrupted"
+		}
+	}
+	if !messageStopped && finish == "" {
+		if err := emit(Event{Kind: EvNotice, Tag: "info", Text: c.name + ": the answer may be incomplete (the connection closed early)"}); err != nil {
+			return err
+		}
+		if err := emit(Event{Kind: EvFinish, Text: "interrupted"}); err != nil {
+			return err
+		}
 	}
 	// A tool call that was still being written when the output limit hit never got its
 	// content_block_stop. It is passed on as it is (its arguments are cut, not valid JSON), so

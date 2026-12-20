@@ -12,22 +12,22 @@ func TestModelArgsPicksTheFlag(t *testing.T) {
 	file := filepath.Join(dir, "my model")
 	_ = os.WriteFile(file, nil, 0o600)
 	cases := map[string][]string{
-		"/models/q4.gguf":              {"-m", "/models/q4.gguf"},
-		`"/my models/q4.GGUF"`:         {"-m", "/my models/q4.GGUF"},
-		"ggml-org/gemma-3-1b-it-GGUF":  {"-hf", "ggml-org/gemma-3-1b-it-GGUF"},
-		"unsloth/Qwen3-8B-GGUF:Q4_K_M": {"-hf", "unsloth/Qwen3-8B-GGUF:Q4_K_M"},
-		"https://x.org/m.bin":          {"-mu", "https://x.org/m.bin"},
-		"-m /a.gguf -c 4096":           {"-m", "/a.gguf", "-c", "4096"},
-		file:                           {"-m", file},
-		"":                             nil,
-		"hf.co/org/repo:Q4_K_M":        {"-hf", "org/repo:Q4_K_M"},
-		"hf://org/repo":                {"-hf", "org/repo"},
-		"https://huggingface.co/org/repo":           {"-hf", "org/repo"},
-		"https://huggingface.co/org/repo/tree/main": {"-hf", "org/repo"},
+		"/models/q4.gguf":                 {"-m", "/models/q4.gguf"},
+		`"/my models/q4.GGUF"`:            {"-m", "/my models/q4.GGUF"},
+		"ggml-org/gemma-3-1b-it-GGUF":     {"-hf", "ggml-org/gemma-3-1b-it-GGUF"},
+		"unsloth/Qwen3-8B-GGUF:Q4_K_M":    {"-hf", "unsloth/Qwen3-8B-GGUF:Q4_K_M"},
+		"https://x.org/m.bin":             {"-mu", "https://x.org/m.bin"},
+		"-m /a.gguf -c 4096":              {"-m", "/a.gguf", "-c", "4096"},
+		file:                              {"-m", file},
+		"":                                nil,
+		"hf.co/org/repo:Q4_K_M":           {"-hf", "org/repo:Q4_K_M"},
+		"hf://org/repo":                   {"-hf", "org/repo"},
+		"https://huggingface.co/org/repo": {"-hf", "org/repo"},
+		"https://huggingface.co/org/repo/tree/main":        {"-hf", "org/repo"},
 		"https://huggingface.co/org/repo/blob/main/m.gguf": {"-mu", "https://huggingface.co/org/repo/resolve/main/m.gguf"},
-		"/models/q4.gguf -c 8192 --port 8081": {"-m", "/models/q4.gguf", "-c", "8192", "--port", "8081"},
-		`"/my models/q4.gguf" -c 4096`:       {"-m", "/my models/q4.gguf", "-c", "4096"},
-		"org/repo -ngl 99":                   {"-hf", "org/repo", "-ngl", "99"},
+		"/models/q4.gguf -c 8192 --port 8081":              {"-m", "/models/q4.gguf", "-c", "8192", "--port", "8081"},
+		`"/my models/q4.gguf" -c 4096`:                     {"-m", "/my models/q4.gguf", "-c", "4096"},
+		"org/repo -ngl 99":                                 {"-hf", "org/repo", "-ngl", "99"},
 	}
 	for in, want := range cases {
 		if got := ModelArgs(in); !reflect.DeepEqual(got, want) {

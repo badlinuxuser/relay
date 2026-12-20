@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"relay/internal/catalog"
+	"relay/internal/config"
 	"relay/internal/proto"
 )
 
@@ -15,19 +16,28 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.modelList(snap))
 }
 
+// groupOf is the group of the model lists a provider belongs to, or "" when it is its own.
+func groupOf(p config.Provider) string {
+	if g := p.GroupName(); g != p.Name {
+		return g
+	}
+	return ""
+}
+
 func (s *Server) modelList(snap *catalog.Snapshot) proto.ModelsResp {
 	resp := proto.ModelsResp{Models: []proto.ModelInfo{}, Providers: []proto.ModelsProvider{}}
 	for _, p := range s.cfg.OrderedProviders() {
 		res, ok := snap.Result(p.Name)
 		if ok {
 			resp.Providers = append(resp.Providers, proto.ModelsProvider{
-				Name: p.Name, Count: res.Count, Local: res.Local, Skipped: res.Skipped, Error: res.Error,
+				Name: p.Name, Count: res.Count, Local: res.Local, Skipped: res.Skipped, Stale: res.Stale, Error: res.Error,
 			})
 		}
 		if ok && res.Listed {
 			for _, m := range snap.Pick(p.Name, 1<<30) {
 				resp.Models = append(resp.Models, proto.ModelInfo{
 					ID: m.ID, Provider: m.Provider, Name: m.Name, Tools: true, Kind: m.Kind, Listed: true,
+					Group: groupOf(p), Variant: p.Variant(),
 				})
 			}
 			continue
@@ -48,6 +58,7 @@ func (s *Server) modelList(snap *catalog.Snapshot) proto.ModelsResp {
 			resp.Models = append(resp.Models, proto.ModelInfo{
 				ID: m.ID, Provider: m.Provider, Name: m.Name, Tier: m.Tier, Tools: m.Tools,
 				PriceIn: m.PriceIn, PriceOut: m.PriceOut, Kind: "cloud",
+				Group: groupOf(p), Variant: p.Variant(),
 			})
 		}
 	}

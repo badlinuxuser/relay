@@ -1,12 +1,17 @@
 package tui
 
 import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"relay/internal/client"
 	"relay/internal/proto"
 )
 
@@ -241,5 +246,152 @@ func TestApprovalInstructionChoiceOpensEditableInput(t *testing.T) {
 	got = next.(model)
 	if cmd != nil || got.input.Value() != "Use the GitHub connector instead" {
 		t.Fatal("instruction should be editable")
+	}
+}
+
+// backend is a stand-in for the Relay backend that records which sessions were deleted.
+func backend(t *testing.T) (*client.Client, *[]string) {
+	t.Helper()
+	var deleted []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "DELETE" && strings.HasPrefix(r.URL.Path, "/api/sessions/"):
+			deleted = append(deleted, strings.TrimPrefix(r.URL.Path, "/api/sessions/"))
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case r.Method == "GET" && r.URL.Path == "/api/sessions":
+			_ = json.NewEncoder(w).Encode(sessionList())
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return client.NewAt(strings.TrimPrefix(srv.URL, "http://"), "tok"), &deleted
+}
+
+func TestDKeyAsksBeforeDeletingASession(t *testing.T) {
+	m := testModel()
+	var deleted *[]string
+	m.cl, deleted = backend(t)
+	m.openSessions(sessionList())
+	m.overlayKey("down") // "older chat"
+	if h, cmd := m.overlayKey("d"); !h || cmd != nil {
+		t.Fatalf("d only opens a question: handled=%v cmd=%v", h, cmd != nil)
+	}
+	if m.ov.kind != ovDeleteSession || m.ov.target != "s3" || len(m.ov.items) != 2 {
+		t.Fatalf("overlay: %+v", m.ov)
+	}
+	out := m.View()
+	if !strings.Contains(m.ov.text, "cannot be undone") {
+		t.Error("the question must say that it is final")
+	}
+	for _, want := range []string{"Are you sure", "older chat", "No, keep it", "Yes, delete it"} { // the text wraps, so only single words are checked
+		if !strings.Contains(out, want) {
+			t.Errorf("the question lacks %q:\n%s", want, out)
+		}
+	}
+	if m.ov.sel != 0 || m.ov.items[0].id != "no" {
+		t.Fatal("the answer that is selected first must be No")
+	}
+	if strings.Contains(m.ov.text, "a new one will be started") {
+		t.Error("that sentence is only for the open session")
+	}
+
+	// enter on "No" goes back to the list and deletes nothing
+	_, cmd := m.overlayKey("enter")
+	if m.ov.kind != ovNone || cmd == nil {
+		t.Fatalf("No must bring the list back: ov=%v cmd=%v", m.ov.kind, cmd != nil)
+	}
+	if _, ok := cmd().(sessionsMsg); !ok || len(*deleted) != 0 {
+		t.Fatalf("No must only show the list again; deleted: %v", *deleted)
+	}
+
+	// esc also backs out
+	m.openSessions(sessionList())
+	m.overlayKey("d")
+	_, cmd = m.overlayKey("esc")
+	if m.ov.kind != ovNone || cmd == nil {
+		t.Fatalf("esc goes back to the list: ov=%v", m.ov.kind)
+	}
+	if _, ok := cmd().(sessionsMsg); !ok || len(*deleted) != 0 {
+		t.Fatalf("esc must delete nothing: %v", *deleted)
+	}
+
+	// "Yes" deletes exactly that session
+	m.openSessions(sessionList())
+	m.overlayKey("down")
+	m.overlayKey("d")
+	m.overlayKey("down") // Yes
+	_, cmd = m.overlayKey("enter")
+	if cmd == nil {
+		t.Fatal("Yes must send the request")
+	}
+	msg, ok := cmd().(sessionDeletedMsg)
+	if !ok || msg.err != nil || msg.id != "s3" || msg.title != "older chat" || len(*deleted) != 1 || (*deleted)[0] != "s3" {
+		t.Fatalf("Yes: %+v deleted=%v", msg, *deleted)
+	}
+}
+
+func TestDeletingTheOpenSessionSaysSo(t *testing.T) {
+	m := testModel()
+	m.openSessions(sessionList()) // the first row is the open session s1
+	m.overlayKey("d")
+	if m.ov.target != "s1" || !strings.Contains(m.ov.text, "a new one will be started") {
+		t.Fatalf("the open session: %+v", m.ov)
+	}
+}
+
+func TestDKeyDoesNothingInOtherLists(t *testing.T) {
+	m := testModel()
+	m.openStopList([]proto.ProcInfo{{Name: "ollama", State: "ready"}})
+	if h, _ := m.overlayKey("d"); !h || m.ov.kind != ovStop {
+		t.Errorf("d is ignored in the stop list: %+v", m.ov)
+	}
+}
+
+func TestAfterADeletionTheListComesBack(t *testing.T) {
+	m := testModel()
+	next, cmd := m.Update(sessionDeletedMsg{id: "s9", title: "gone chat"})
+	m = next.(model)
+	if cmd == nil || !strings.Contains(m.entries[len(m.entries)-1].text, "Session deleted: gone chat") {
+		t.Fatalf("notice and list: %+v", m.entries)
+	}
+	if m.sess == nil || m.sess.ID != "s1" {
+		t.Error("another session was deleted: the open one stays")
+	}
+	// the open session was deleted: a new one is started
+	m = testModel()
+	next, _ = m.Update(sessionDeletedMsg{id: "s1", title: "open chat"})
+	m = next.(model)
+	if len(m.entries) != 1 || m.entries[0].text != "New session" {
+		t.Errorf("a new session must be started: %+v", m.entries)
+	}
+	// a refusal (the session is answering) is shown as an error
+	m = testModel()
+	next, _ = m.Update(sessionDeletedMsg{id: "s1", err: errors.New("the session is answering right now; stop it first")})
+	m = next.(model)
+	if last := m.entries[len(m.entries)-1]; !strings.Contains(last.text, "stop it first") {
+		t.Errorf("the reason must be shown: %+v", last)
+	}
+}
+
+func TestOpenCodeGoModelsAreListedWithOpenCode(t *testing.T) {
+	zen := proto.ModelInfo{ID: "opencode/glm", Provider: "opencode", Name: "glm"}
+	goM := proto.ModelInfo{ID: "opencode-go/kimi", Provider: "opencode-go", Name: "kimi", Group: "opencode", Variant: "go"}
+	if got := describeModel(zen); got != "opencode · glm" {
+		t.Errorf("zen: %q", got)
+	}
+	if got := describeModel(goM); got != "opencode · kimi · go" {
+		t.Errorf("go: %q", got)
+	}
+	m := testModel()
+	m.models = &proto.ModelsResp{Models: []proto.ModelInfo{zen, goM}}
+	m.listModels()
+	var notes []string
+	for _, e := range m.entries {
+		notes = append(notes, e.text)
+	}
+	all := strings.Join(notes, "\n")
+	if !strings.Contains(all, "opencode (2): glm, kimi (go)") || strings.Contains(all, "opencode go") {
+		t.Errorf("one group:\n%s", all)
 	}
 }

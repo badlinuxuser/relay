@@ -112,13 +112,14 @@ footer{margin-top:26px;color:var(--dim);font-size:13px}
     gemini:['https://aistudio.google.com/apikey','Google AI Studio'],
     'ollama-cloud':['https://ollama.com/settings/keys','ollama.com (cloud keys)'],
     grok:['https://console.x.ai','xAI Console'],
-    deepseek:['https://platform.deepseek.com/api_keys','DeepSeek Platform']
+    deepseek:['https://platform.deepseek.com/api_keys','DeepSeek Platform'],
+    opencode:['https://opencode.ai/auth','OpenCode (Zen and Go)']
   };
   var NOTES = {
     ollama:'Local models need no key. Ollama cloud models have their own card: ollama-cloud.',
     'ollama-cloud':'A key from ollama.com unlocks the Ollama cloud models (models of your ollama.com account).'
   };
-  var badges = {};
+  var badges = {}, members = {};
   var q = new URLSearchParams(location.hash.slice(1));
   var token = q.get('token') || sessionStorage.getItem('relay_token') || '';
   if (q.get('token')) { sessionStorage.setItem('relay_token', token); history.replaceState(null, '', location.pathname); }
@@ -154,6 +155,13 @@ footer{margin-top:26px;color:var(--dim);font-size:13px}
       return {t:t('models: {0}',x.count), bad:false};
     }
     var parts = [];
+    var names = members[name] || [name];
+    if(names.length>1){ // joined cards (opencode + opencode-go): one number for the card, an error of any of them
+      var sum = 0, any = false, err = null;
+      names.forEach(function(n){ var x = by[n]; if(!x) return; var o = one(x,'models'); if(!o) return; if(o.bad){ err = err||o; } else if(x.count!=null){ sum += x.count; any = true; } });
+      if(err) return err;
+      return any ? {t:t('models: {0}',sum), bad:false} : null;
+    }
     parts.push(one(by[name],'models'));
     parts = parts.filter(function(x){ return x; });
     if(!parts.length) return null;
@@ -248,7 +256,8 @@ footer{margin-top:26px;color:var(--dim);font-size:13px}
     api('GET','/api/settings').then(function(v){ appSettings=v.settings; procs={}; (v.processes||[]).forEach(function(x){ procs[x.name]=x; }); }).catch(function(){ appSettings=null; }).then(function(){ return api('GET','/api/keys'); }).then(function(r){
       banner('');
       var list = document.getElementById('list'); list.textContent='';
-      badges = {};
+      badges = {}; members = {};
+      r.providers.forEach(function(p){ if(p.members && p.members.length>1) members[p.name]=p.members; });
       var TITLES = {official:t('Official providers'), external:t('Other services'), local:t('On this computer')}, lastGroup = '';
       r.providers.forEach(function(p){
         if(p.group && p.group!==lastGroup){ lastGroup=p.group; list.appendChild(el('h3','group',TITLES[p.group]||p.group)); }

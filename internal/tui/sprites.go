@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+
+	mpkg "relay/internal/mascot"
 )
 
 // Спрайты собираются tools/sprites/build.py из листов в assets/sheets.
@@ -238,6 +240,65 @@ func renderSprite(cur, old *spriteSet, name string, t int, card string, boundary
 		}
 		flush()
 		if y+2 < f.h {
+			sb.WriteByte('\n')
+		}
+	}
+	return sb.String()
+}
+
+// pixelHex is the colour of a pixel of a picture on the card; "" for a transparent one. A half-transparent
+// pixel is mixed with the card.
+func pixelHex(px mpkg.Pixel, card string) string {
+	if px.A < 24 {
+		return ""
+	}
+	hex := rgb{px.R, px.G, px.B}.hex()
+	if px.A < 255 {
+		return mixHex(card, hex, float64(px.A)/255)
+	}
+	return hex
+}
+
+// renderPixmap draws a picture the way renderSprite draws a sprite: two pixels one above the other are
+// one cell ("▀" with the top pixel as the text colour and the bottom one as the background).
+func renderPixmap(p *mpkg.Pixmap, card string) string {
+	var sb strings.Builder
+	for y := 0; y+1 < p.H; y += 2 {
+		var run strings.Builder
+		curKey := ""
+		var curFg, curBg string
+		flush := func() {
+			if run.Len() == 0 {
+				return
+			}
+			st := lipgloss.NewStyle().Background(lipgloss.Color(curBg))
+			if curFg != "" {
+				st = st.Foreground(lipgloss.Color(curFg))
+			}
+			sb.WriteString(st.Render(run.String()))
+			run.Reset()
+		}
+		for x := 0; x < p.W; x++ {
+			top, bot := pixelHex(p.At(x, y), card), pixelHex(p.At(x, y+1), card)
+			ch, fg, bg := " ", "", card
+			switch {
+			case top == "" && bot == "":
+			case bot == "":
+				ch, fg = "▀", top
+			case top == "":
+				ch, fg = "▄", bot
+			default:
+				ch, fg, bg = "▀", top, bot
+			}
+			key := ch + fg + bg
+			if key != curKey {
+				flush()
+				curKey, curFg, curBg = key, fg, bg
+			}
+			run.WriteString(ch)
+		}
+		flush()
+		if y+2 < p.H {
 			sb.WriteByte('\n')
 		}
 	}

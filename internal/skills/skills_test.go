@@ -81,12 +81,12 @@ func TestParseLenientAboutColonsInDescription(t *testing.T) {
 func TestParseErrors(t *testing.T) {
 	root := t.TempDir()
 	for name, c := range map[string]struct{ folder, src, want string }{
-		"no header":        {"a", "# just text\n", "must start with"},
-		"no name":          {"b", "---\ndescription: d\n---\n", "name"},
-		"no description":   {"c", "---\nname: c\n---\n", "description"},
-		"name differs":     {"d", "---\nname: other\ndescription: d\n---\n", "same as the folder"},
-		"bad name":         {"Bad_Name", "---\nname: Bad_Name\ndescription: d\n---\n", "not valid"},
-		"unclosed header":  {"e", "---\nname: e\ndescription: d\n", "must start with"},
+		"no header":         {"a", "# just text\n", "must start with"},
+		"no name":           {"b", "---\ndescription: d\n---\n", "name"},
+		"no description":    {"c", "---\nname: c\n---\n", "description"},
+		"name differs":      {"d", "---\nname: other\ndescription: d\n---\n", "same as the folder"},
+		"bad name":          {"Bad_Name", "---\nname: Bad_Name\ndescription: d\n---\n", "not valid"},
+		"unclosed header":   {"e", "---\nname: e\ndescription: d\n", "must start with"},
 		"stray indentation": {"f", "---\n  name: f\ndescription: d\n---\n", "indentation"},
 	} {
 		dir := writeSkill(t, root, c.folder, c.src)

@@ -1,22 +1,30 @@
 <p align="center">
-  <img alt="Anthropic Claude" src="https://img.shields.io/badge/Anthropic-Claude-D97757?style=flat-square">
-  <img alt="OpenAI" src="https://img.shields.io/badge/OpenAI-GPT-10A37F?style=flat-square">
-  <img alt="Google Gemini" src="https://img.shields.io/badge/Google-Gemini-4285F4?style=flat-square">
-  <img alt="xAI Grok" src="https://img.shields.io/badge/xAI-Grok-111111?style=flat-square">
-  <img alt="DeepSeek" src="https://img.shields.io/badge/DeepSeek-4D6BFE?style=flat-square">
-  <img alt="OpenRouter" src="https://img.shields.io/badge/OpenRouter-6467F2?style=flat-square">
-  <img alt="Ollama" src="https://img.shields.io/badge/Ollama-local-000000?style=flat-square">
-  <img alt="llama.cpp" src="https://img.shields.io/badge/llama.cpp-local-8A2BE2?style=flat-square">
-  <img alt="LM Studio" src="https://img.shields.io/badge/LM%20Studio-local-6E56CF?style=flat-square">
-  <img alt="vLLM" src="https://img.shields.io/badge/vLLM-local-FF6600?style=flat-square">
+  <img alt="Anthropic Claude" src="https://img.shields.io/badge/Anthropic-Claude-D97757?style=for-the-badge">
+  <img alt="OpenAI" src="https://img.shields.io/badge/OpenAI-GPT-10A37F?style=for-the-badge">
+  <img alt="Google Gemini" src="https://img.shields.io/badge/Google-Gemini-4285F4?style=for-the-badge">
+  <img alt="xAI Grok" src="https://img.shields.io/badge/xAI-Grok-111111?style=for-the-badge">
+  <img alt="DeepSeek" src="https://img.shields.io/badge/DeepSeek-4D6BFE?style=for-the-badge">
+  <img alt="OpenRouter" src="https://img.shields.io/badge/OpenRouter-6467F2?style=for-the-badge">
+  <img alt="Ollama" src="https://img.shields.io/badge/Ollama-local-000000?style=for-the-badge">
+  <img alt="llama.cpp" src="https://img.shields.io/badge/llama.cpp-local-8A2BE2?style=for-the-badge">
+  <img alt="LM Studio" src="https://img.shields.io/badge/LM%20Studio-local-6E56CF?style=for-the-badge">
+  <img alt="vLLM" src="https://img.shields.io/badge/vLLM-local-FF6600?style=for-the-badge">
 </p>
 
 <p align="center">
-  <img alt="Go" src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=flat-square&logo=go&logoColor=white">
-  <img alt="Python" src="https://img.shields.io/badge/Python-3-3776AB?style=flat-square&logo=python&logoColor=white">
-  <img alt="HTML5" src="https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white">
-  <img alt="CSS3" src="https://img.shields.io/badge/CSS3-1572B6?style=flat-square&logo=css3&logoColor=white">
-  <img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black">
+  <img alt="Go" src="https://img.shields.io/badge/Go-1.24%2B-00ADD8?style=for-the-badge&logo=go&logoColor=white">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&logo=python&logoColor=white">
+  <img alt="HTML5" src="https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white">
+  <img alt="CSS3" src="https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white">
+  <img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black">
+</p>
+
+<p align="center">
+  <img alt="OpenCode" src="https://img.shields.io/badge/OpenCode-supported-5B8DEF?style=for-the-badge">
+  <img alt="Claude Code" src="https://img.shields.io/badge/Claude%20Code-supported-D97757?style=for-the-badge">
+  <img alt="Codex CLI" src="https://img.shields.io/badge/Codex%20CLI-preview-10A37F?style=for-the-badge">
+  <img alt="OpenClaw" src="https://img.shields.io/badge/OpenClaw-supported-16A085?style=for-the-badge">
+  <img alt="Aider" src="https://img.shields.io/badge/Aider-supported-8A63D2?style=for-the-badge">
 </p>
 
 <h1 align="center">Relay</h1>
@@ -26,10 +34,10 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.5.1-blue?style=flat-square">
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange?style=flat-square">
-  <img alt="Platforms" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey?style=flat-square">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-brightgreen?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.5.4-blue?style=for-the-badge">
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange?style=for-the-badge">
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey?style=for-the-badge">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-brightgreen?style=for-the-badge">
 </p>
 
 **Relay** is a terminal launcher and router for AI models. Local models (Ollama, llama.cpp, LM Studio, vLLM) and cloud APIs (Anthropic, OpenAI, Gemini, Grok, DeepSeek, OpenRouter) live in one interface, with a coding agent that can use MCP tools and an OpenAI-compatible gateway for your own scripts. It is a single Go binary, and nothing leaves your machine unless a provider you picked needs to see it.
@@ -75,17 +83,17 @@ A whole coding team in your terminal: the model you choose becomes the <b>lead</
 
 ---
 
-## Why Relay
+## Why Relay\n\nRelay is a **workstation**, not only a launcher: provider management, model routing, agent tools, MCP, Skills, OAuth connections, Builder, UltraCode, usage tracking and a local API live in one local-first application. Launcher-specific features, including Claude Code and Codex CLI integrations, are documented separately in [RELAY.md](RELAY.md).
 
 - **No model names in config files.** Relay asks each provider what you actually have access to and lists it in `/models`.
 - **Four depths of thinking, one keystroke.** `small → medium → hard → maximum`: how deeply the model reasons, from a quick answer to as much reasoning as the model allows, each with its own colour theme. Press `ctrl+t` to switch. The model is chosen separately with `/models`.
-- **A bridge to your models for any program.** OpenCode, Claude Code, Aider, Continue, Zed and others use the models you connected to Relay, local or by key, through one local gateway. Relay only passes the request to the model the program chose; everything else stays the program's own (see [Using your models from other programs](#using-your-models-from-other-programs)).
+- **A bridge to your models for any program.** OpenCode, Claude Code, Codex CLI, Aider, Continue, Zed and others use the models you connected to Relay, local or by key, through one local gateway. Relay only passes the request to the model the program chose; everything else stays the program's own (see [Using your models from other programs](#using-your-models-from-other-programs)).
 - **Doesn't stop at limits.** When a model fails (a limit, no credit, a server error) Relay offers the next model of the same provider, and tells you if the whole provider is down; several API keys per provider with automatic rotation, token and cost tracking.
 - **Local and cloud side by side.** Start Ollama or llama.cpp from inside Relay with a readiness check, compare answers from several models with one command.
-- **A coding agent with guardrails.** A "model → tool → result" loop with file, search, shell, web and MCP tools. Limited to the working folder; writes, shell and MCP always ask first.
+- **A coding agent with guardrails.** A "model → tool → result" loop with file, search, shell, web and MCP tools. When a missing preference blocks progress, the model can ask a structured question with selectable answers and an optional custom response. Limited to the working folder; writes, shell and MCP always ask first.
 - **Build your own tools.** Ask the agent to connect a service or automate a chore, and it writes the MCP server or skill itself, with your approval.
 - **UltraCode.** A team of 2 to 8 models you pick, led by the model you chose: it plans, delegates, reviews and assembles, with a shared budget.
-- **Your own gateway.** The backend speaks the OpenAI API, so any other program can work through Relay.
+- **Your own gateway.** The backend exposes OpenAI Chat Completions, OpenAI Responses and Anthropic Messages APIs, so compatible programs can work through Relay.
 - **A mascot.** It reacts to what is happening (tool call, error, answer, long silence) and is repainted by a wave when you change mode.
 
 ## Installation
@@ -196,6 +204,9 @@ Relay never stops servers it did not start. If Ollama was started by its tray ap
 | DeepSeek              | https://platform.deepseek.com/api_keys          |
 | Ollama (cloud models) | https://ollama.com/settings/keys                |
 | OpenRouter            | https://openrouter.ai/keys                      |
+| OpenCode (Zen and Go) | https://opencode.ai/auth                        |
+
+For starting third-party coding agents through Relay, see [RELAY.md](RELAY.md).
 
 ## Modes: how deeply the model thinks
 
@@ -206,11 +217,17 @@ A mode is **how deeply the model thinks**, not which model answers. It works in 
 | `small`   | green   | `/small`  | low: quick answers, little reasoning | 10 |
 | `medium`  | purple  | `/medium` | medium: balanced (the model's own default) | 16 |
 | `hard`    | red     | `/hard`   | high: careful, checks its work | 24 |
-| `maximum` | rainbow | `/max`    | high, plus a thorough check of the result | 40 |
+| `maximum` | rainbow | `/max`    | xhigh, the most the model offers (a model without that level gets `high`), plus a thorough check of the result | 40 |
 
-A mode does three things: it sets the reasoning level sent to providers that have such a setting (`reasoning_effort`; a model that does not accept it is asked again without it, once, and remembered), it adds a short instruction about the depth to the model (this works with every model), and it sets the budget of steps of the agent (`max_steps` in `[modes.*]`). Anthropic models get the instruction and the budget but not the API setting: extended thinking would need the thinking blocks of every earlier turn sent back with their signatures, which Relay does not keep. Press `ctrl+t` or type `/mode`.
+A mode does three things: it sets the reasoning level sent to providers that have such a setting (`reasoning_effort`: four distinct levels, `low`, `medium`, `high`, `xhigh`; a level the model does not accept steps down, `xhigh` to `high`, and a model with no such setting is asked again without it, once, and remembered), it adds a short instruction about the depth to the model (this works with every model), and it sets the budget of steps of the agent (`max_steps` in `[modes.*]`). `temperature` in `[modes.*]` (for example `0.2` for `small`, `0.7` for `maximum`) is optional: unset, the model's own default is used; a model that refuses a temperature is asked again without it, once, and remembered. Anthropic models get the instruction and the budget but not the API setting: extended thinking would need the thinking blocks of every earlier turn sent back with their signatures, which Relay does not keep. Press `ctrl+t` or type `/mode`.
 
-Which model answers is chosen separately: `/models` for a session, `default_model` in `config.toml` for new ones. If that model fails (a limit, no credit, a server error), Relay moves along the `fallback` list of `config.toml`; models of a local server that aren't installed are replaced by the ones you do have. In earlier versions a mode was a chain of models; such a `config.toml` still works: the chain of the default mode becomes `default_model` and `fallback`.
+Which model answers is chosen separately: `/models` for a session, `default_model` in `config.toml` for new ones. If that model fails, Relay does not just show the error:
+
+1. A failure on the provider's side that passes by itself (a `503` or "high demand", `500`, `502`, `504`, `529`, a timeout, a broken connection) is **retried on the same model** after a pause of 1, 2 and 4 seconds (or as long as the provider asks, up to 20 seconds); every pause is announced. Nothing is retried once part of the answer has been shown.
+2. If the model still fails (or hits a limit, or has no credit), Relay offers **the next model of the same provider**, and when that provider has nothing left, **the rest of the `default_model` / `fallback` chain, which may belong to other providers**, skipping providers without a key or resting after a limit. Every switch asks first (`allow`, `always`, `deny`), so the model never changes behind your back.
+3. A limit rests the key for as long as the provider says (`Retry-After`, Gemini's `retryDelay`), half an hour for a daily quota, two minutes without a hint, and only for that model, so other models of the provider stay usable.
+
+Models of a local server that aren't installed are replaced by the ones you do have. In earlier versions a mode was a chain of models; such a `config.toml` still works: the chain of the default mode becomes `default_model` and `fallback`.
 
 Modes, the fallback list, Relay's tools and skills and Ultra-Coding exist only in Relay's own interface. A program that uses your models through the gateway never sees them.
 
@@ -278,6 +295,18 @@ Use `/connections` to inspect, sign in, reconnect, disconnect, revoke or forget 
 
 If the model calls a protected tool, the request pauses, asks for OAuth-start approval, opens the provider page only after approval, and resumes the original call once after successful authorization. Tool/action approval remains separate. `relay mcp connect <id>` and `/connectors auth <id>` are explicit user-started sign-in paths. Keep the callback port fixed if the provider requires a fixed redirect URI.
 
+### Testing API-key protected MCP servers
+
+For an HTTP MCP server that accepts a bearer API key, test a key without saving it to `mcp.json`:
+
+```sh
+printf '%s' "$CONTEXT7_API_KEY" | relay mcp test context7 --api-key-stdin
+```
+
+The key is used only for that one test process and is not written to disk. For repeat use, configure
+the server's supported authentication in `mcp.json` or use an OAuth connection where available.
+Do not paste secrets into shell history on shared machines.
+
 ## Compare models
 
 ```
@@ -286,7 +315,7 @@ If the model calls a protected tool, the request pauses, asks for OAuth-start ap
 
 Sends one prompt to several models at once.
 
-## UltraCode — a team of models led by the one you picked
+<!-- Screenshot: docs/screenshots/ultracode.png -->\n\n## UltraCode — a team of models led by the one you picked
 
 `/mode ultracode`, the **ULTRA-CODE** button under an answer in ordinary chat, or `/team` to pick the team while the mode is already on.
 
@@ -299,69 +328,7 @@ The lead plans, delegates with `team_delegate` / `team_delegate_parallel`, revie
 
 The terminal shows a live, colour-coded activity feed (`PLAN`, `WORKING`, `TASK`, `CALL`, `RETRY`, `RESULT`, `REVIEW`, `FAILED`) instead of raw model chatter. Relay writes `PLAN.md` in the session workspace at the start of a task and the lead is instructed to keep it up to date; `/agents` manages the roster while UltraCode is active, and `[ultra]` in `config.toml` controls the team size, delegation, token and budget limits (`max_team`, `max_delegations`, `max_parallel`, `max_tokens`, `budget_usd`, `timeout_minutes`, `max_retries`, `retry_backoff_seconds`). See **[docs/ULTRA_CODING.md](docs/ULTRA_CODING.md)** for the full contract.
 
-## Using your models from other programs
-
-In every program except Relay's own interface, Relay is a **bridge between the program and your models**, local ones and those you connected with a key. The program shows your models in its own model picker and chooses one; Relay passes the request to exactly that model and returns the answer. Relay chooses nothing, switches to no other model when one fails, and adds no tools: the tools, agents, skills, plugins and permissions are the program's own. The modes (small, medium, hard, maximum), the fallback list, Relay's tools and skills, and Ultra-Coding work only in Relay's own interface. A program with a reasoning setting sets the depth itself: `reasoning_effort` in a request is passed on.
-
-What a program needs: an address, a key and a model.
-
-```sh
-relay gateway              # the address, the key, the models and the setup for every client
-relay gateway zed          # only that client
-relay models               # the models a program can use (the first is the default of Relay)
-relay gateway --token      # just the key
-eval "$(relay gateway --env)"   # OPENAI_BASE_URL, OPENAI_API_KEY, ANTHROPIC_BASE_URL, ...
-```
-
-Two protocols are served, both streaming and with tools:
-
-- **OpenAI**: base URL `http://127.0.0.1:8787/v1`, `POST /chat/completions`, `GET /models`, `GET /models/{id}`.
-- **Anthropic Messages**: base URL `http://127.0.0.1:8787`, `POST /v1/messages`, `POST /v1/messages/count_tokens`.
-
-The key is the token from `daemon.json`, accepted as `Authorization: Bearer`, `x-api-key` or `api-key`. Browser-based clients get CORS answers (the key is still required). For a program on another computer or in a container set `listen = "0.0.0.0:8787"` in `config.toml` (plain HTTP: trusted networks only).
-
-```sh
-TOKEN=$(relay gateway --token)
-curl http://127.0.0.1:8787/v1/chat/completions \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"model":"ollama/granite4.1:3b","messages":[{"role":"user","content":"Hello"}]}'
-```
-
-**Models.** `GET /v1/models` lists the models that can be used now: those of providers that have a key (or need none) and really have the model, with the default model of Relay first. Ids are `<provider>/<model>` (`ollama/granite4.1:3b`, `gemini/gemini-2.5-flash`) or the short name of a `[[models]]` entry. A name Relay does not know gets `404 model_not_found`. The names `relay-auto`, `relay-small`, `relay-medium`, `relay-hard`, `relay-maximum` and `auto` of earlier versions do not exist any more: a mode is not a model.
-
-**Tools.** The gateway never runs a tool. The model's tool calls go back to the program (`finish_reason: "tool_calls"`, or `tool_use` blocks), the program runs them and sends the results, so a repeated request cannot repeat a side effect. `tool_choice` other than `"none"` is not enforced. **Errors** come in the format of the protocol: 401 wrong Relay token, 404 unknown model, 429 a provider limit, 503 no key for the provider, 402 no credit, 502 any other provider failure.
-
-### Supported programs
-
-The count is the number of programs with a described setup. **None of them has been checked against a real installation**: the setups are written from the programs' documentation, and the two protocols are covered by automated tests with fake providers. The connection values (address, key, model) are exact; the names of fields in a program's own settings may differ between its versions.
-
-| Program | How | Protocol |
-|---------|-----|----------|
-| OpenCode | `relay start opencode` | OpenAI |
-| OpenClaw | `relay start openclaw --configure` once, then `relay start openclaw` | OpenAI |
-| Aider | `relay start aider` | OpenAI |
-| Claude Code | `relay start claude [--model <id>]` | Anthropic |
-| Continue (VS Code, JetBrains) | `relay gateway continue` | OpenAI |
-| Cline | `relay gateway cline` | OpenAI |
-| Roo Code | `relay gateway cline` (the same fields) | OpenAI |
-| Zed | `relay gateway zed` | OpenAI |
-| Open WebUI | `relay gateway openwebui` | OpenAI |
-| LibreChat | `relay gateway librechat` | OpenAI |
-
-That is 10 programs. Any other program that lets you set an OpenAI-compatible (or Anthropic) base URL and a key works the same way (chat apps such as Chatbox, Cherry Studio, Jan, AnythingLLM and LobeChat: `relay gateway gui`), but is not listed because nothing is known about it beyond that. `relay start <command>` runs any program with `OPENAI_BASE_URL`, `OPENAI_API_BASE`, `OPENAI_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` set, which is enough for many command-line tools and SDKs.
-
-**Not supported:** Codex CLI (it needs the OpenAI Responses API, `/v1/responses`), clients that speak only Ollama's own protocol (`/api/chat`), tools with a protocol of their own (Gemini CLI, GitHub Copilot), and cloud-based editors such as Cursor, whose servers cannot reach `127.0.0.1` (use a tunnel you trust, behind the key).
-
-### What `relay start` does
-
-`relay start <command> [arguments]` starts the backend if needed, checks that the program is in `PATH`, and starts it so that its requests go to the gateway with the token from `daemon.json`.
-
-- **OpenCode** gets the provider `relay`, with every model, in the `OPENCODE_CONFIG_CONTENT` variable of its own process. Your OpenCode files are not touched, its default model is not changed, and the token travels in the environment, not in the config text. Choose the model in OpenCode (`/models`).
-- **OpenClaw** needs the provider in its config file (`OPENCLAW_CONFIG_PATH`, else `~/.openclaw/openclaw.json`). `--configure` adds only `models.providers.relay` (and a default model if there is none), keeps everything else and saves `openclaw.json.relay-backup-<time>` first. A config with comments (JSON5) is never rewritten: Relay prints the snippet to add by hand. The file then holds the Relay token, so keep it private. The schema of that file and the screen `openclaw tui` are written from memory.
-- **Aider** gets `--model openai/<model>` unless you pass its own `--model` option (Aider arguments are passed through unchanged). **Claude Code** receives the selected Relay model for all four of its model roles (Default, Opus, Sonnet, Haiku). Claude Code's picker is role-based and does not enumerate Relay's complete catalog; choose any Relay model before launch with `relay start claude --model <id>`. To pass Claude Code's own flags, put them after `--`, e.g. `relay start claude --model ollama/qwen3:8b -- --verbose`. **OpenCode** can use `relay start opencode --model <id>` to set its default model, or `/models` to choose interactively. **OpenClaw** is launched with `relay start openclaw`; run `relay start openclaw --configure` once to add Relay to its config. Use `relay start --list` to see known launchers and gateway models.
-- The same text is in `relay help start`, with the common errors and their fixes.
-
-## Commands and keys
+## Commands and keys\n\nLauncher commands (`relay start ...`) are documented in [RELAY.md](RELAY.md).
 
 | Key                          | Action                                                  |
 |------------------------------|---------------------------------------------------------|
@@ -458,9 +425,48 @@ Five emotions from a sprite sheet, four colour themes. Sprites are built from `a
 | answer received, mode change, start    | joy              |
 | key limit reached, long inactivity     | tired (sleeping) |
 
+
+### Choosing and adding mascots
+
+Relay keeps its mascots in `<home>/mascots/` (for example `~/.config/relay/mascots/`). On the first start it
+writes two base ones there, `claude` (the orange Claude Code mascot) and `linux` (Tux); together with the built-in
+`relay` they are the three base mascots. Both blink, and both are drawn on the canvas of the `relay` sprite (44x36
+pixels) so the block looks the same. They are ordinary files, so you can edit or delete them, and Relay never overwrites a file you changed. Anything you put into the folder is
+picked up within a few seconds, no restart needed.
+
+Choose the mascot on the `/settings` page (each one has a live preview), or in `settings.json`:
+
+```json
+{
+  "mascot": true,
+  "mascot_name": "claude"
+}
+```
+
+`mascot_name` is `"relay"` (the built-in pixel mascot, the default), the name of a file or folder in the
+mascots folder, or a path to a picture or a folder anywhere on the disk (`"~/Pictures/me.png"`).
+
+What a mascot can be:
+
+| In the mascots folder | Result |
+|---|---|
+| `name.txt` | one picture made of text (ASCII art), painted in the colour of the mode |
+| `name.png`, `name.jpg` | one picture, drawn with half-block pixels and shrunk to fit |
+| `name.gif` | an animation: every frame of the GIF, with the delays the file asks for |
+| `name/` with `1.txt`, `2.txt`, ... (or PNG/JPEG/GIF files) | an animation: the frames are played in natural order (2 before 10) |
+| `name/` with `calm`, `joy`, `surprise`, `noticed`, `tired` (a file such as `joy.txt`, or a folder of frames) | a different picture or animation for each mood; a missing mood shows `calm` |
+| `name/mascot.json` | optional: `{"name": "My cat", "description": "...", "fps": 4, "frame_ms": {"calm/1.txt": 2600, "calm/2.txt": 150}}` (`frame_ms` sets how long a frame stays, in milliseconds) |
+
+Look at `mascots/claude` and `mascots/linux` after the first start: each is a folder of two pictures (`1.png` eyes open, `2.png` blink) with a `mascot.json` that says how long each stays. To make your own blinking mascot, copy one of them. A
+text frame is shown as it is; terminal escape codes are removed. With the `claude` mascot chosen, the small mode is orange instead of green, in the interface and in the launcher (a nod to Claude Code); the other modes keep their colours. The old way (`mascot_art`, the text of a
+picture inside `settings.json`) still works while `mascot_name` is `"relay"`.
+
+The block that used to be called "Mascot block" in the settings (`sidebar_sections.mascot`) did the same as
+"Mascot" and is gone: an old `settings.json` is brought up to date by itself.
+
 ## Status
 
-Relay is **0.5.1**, with the first tagged release in preparation. There is no stable version yet and the project is still in active development, so expect rough edges and occasional breaking changes — but the current build runs its full feature set (providers, agent, MCP/skills, OAuth, UltraCode) without known regressions. Project notes and architecture decisions are in [PROJECT.md](PROJECT.md). Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md). Release history is in [CHANGELOG.md](CHANGELOG.md).
+Relay is **0.5.3**, in active development. Interfaces and configuration may change between releases. Security boundaries and limitations are documented in [SECURITY.md](SECURITY.md); release history is in [CHANGELOG.md](CHANGELOG.md).
 
 Relay 0.3.0 added the LFI Core foundation: encrypted local OAuth records, Linux Secret Service integration, explicit OAuth consent, PKCE lifecycle, resource-bound MCP credentials, provider profiles, Connections management, and a shared Builder/MCP Broker. Some platform and provider acceptance gates remain open; see [docs/LFI_CORE.md](docs/LFI_CORE.md) and [ADR-0001](docs/ADR-0001-LFI-CORE.md) for the exact protocol target and decisions. Relay 0.4.x added UltraCode: a user-picked team of models led by the model you chose, with a live activity feed, a persistent plan file and shared budget/token limits; see [docs/ULTRA_CODING.md](docs/ULTRA_CODING.md).
 
@@ -477,3 +483,11 @@ Relay uses Authorization Code with PKCE (`S256`), one-time state, validated loop
 Built-in endpoint profiles are available for GitHub, Google and Microsoft. Slack and Notion are not advertised as built-in profiles in this release because their provider-specific OAuth contracts have not passed Relay's interoperability tests. For Builder-generated connectors, use `http(..., oauth=True)` from the Relay SDK; generated code must not implement its own OAuth flow or embed tokens.
 
 OAuth records use AES-256-GCM with Linux Secret Service integration where available and a private local-key fallback. The Builder process receives only the current access-token handoff file. Connections are managed at `/connections` or `/ui/connections`. Remote MCP uses Streamable HTTP (POST with JSON or SSE responses), including session IDs, protocol-version headers, bearer authorization and session DELETE. Legacy HTTP+SSE and client-initiated GET SSE are not supported. See [docs/OAUTH.md](docs/OAUTH.md) for the exact storage threat model and provider limitations.
+
+
+### Reliability notes
+
+- Relay validates streamed tool-call arguments before execution. If a provider cuts off a tool call, Relay discards it and asks the model to regenerate valid JSON instead of sending a malformed call back to the provider.
+- If a provider connection ends mid-answer, Relay continues from the last complete part instead of silently ending the task. Before any output, ordinary provider fallback can still apply.
+- If model discovery temporarily fails because of a timeout, network outage, rate limit or server error, Relay keeps the last successful model list and marks it as stale. An authentication failure or missing API key does not keep offering models from that provider.
+- The bundled Claude and Linux/Tux mascot pack files are restored if an installation is incomplete. User edits to existing mascot files are preserved.

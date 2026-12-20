@@ -1,6 +1,14 @@
 package tui
 
-import "strings"
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+
+	"relay/internal/proto"
+)
 
 // When the agent wants to do something that needs permission (write a file, run a
 // command, use an MCP tool), a list opens above the input line, like the model list:
@@ -19,15 +27,54 @@ var approvalOptions = []approvalOption{
 	{"steer", []string{"i", "I", "ш", "Ш"}, "i"},
 }
 
+func approvalOptionsFor(ev *proto.Event) []approvalOption {
+	if ev != nil && ev.Tool == "ask_user" {
+		var q struct {
+			Options    []string `json:"options"`
+			AllowOther bool     `json:"allow_other"`
+		}
+		_ = json.Unmarshal([]byte(ev.Args), &q)
+		out := make([]approvalOption, 0, len(q.Options)+2)
+		for i, option := range q.Options {
+			out = append(out, approvalOption{decision: fmt.Sprintf("answer_index:%d", i), keys: []string{fmt.Sprint(i + 1)}, hint: option})
+		}
+		if q.AllowOther {
+			out = append(out, approvalOption{decision: "other", keys: []string{"o", "O"}, hint: "Type another answer"})
+		}
+		out = append(out, approvalOption{decision: "skip", keys: []string{"esc"}, hint: "Skip question"})
+		return out
+	}
+	if ev != nil && (ev.Tool == "oauth_connect" || ev.Tool == "switch_model") {
+		return approvalOptions[:3]
+	}
+	return approvalOptions
+}
+
+func approvalOptionLabel(i int, tool string, option approvalOption) string {
+	if tool == "ask_user" {
+		return option.hint
+	}
+	return approvalLabel(i, tool)
+}
+
+func questionPrompt(ev *proto.Event) string {
+	if ev == nil || ev.Tool != "ask_user" {
+		return ""
+	}
+	var q struct {
+		Question string `json:"question"`
+	}
+	_ = json.Unmarshal([]byte(ev.Args), &q)
+	return strings.TrimSpace(q.Question)
+}
+
 // approvalKey handles a key while the list is open and returns the decision
 // ("allow", "always", "deny") once there is one, otherwise "".
 func (m *model) approvalKey(key string) string {
-	n := len(approvalOptions)
-	if m.approval != nil && (m.approval.Tool == "oauth_connect" || m.approval.Tool == "switch_model") {
-		n = 3
-		if m.appSel >= n {
-			m.appSel = n - 1
-		}
+	options := approvalOptionsFor(m.approval)
+	n := len(options)
+	if m.appSel >= n {
+		m.appSel = max(0, n-1)
 	}
 	switch key {
 	case "up":
@@ -35,15 +82,12 @@ func (m *model) approvalKey(key string) string {
 	case "down":
 		m.appSel = (m.appSel + 1) % n
 	case "enter":
-		return approvalOptions[m.appSel].decision
+		return options[m.appSel].decision
 	default:
 		if m.scrollKey(key) {
 			return ""
 		}
-		for i, o := range approvalOptions {
-			if m.approval != nil && (m.approval.Tool == "oauth_connect" || m.approval.Tool == "switch_model") && i >= 3 {
-				continue
-			}
+		for _, o := range options {
 			for _, k := range o.keys {
 				if k == key {
 					return o.decision
@@ -70,11 +114,11 @@ func approvalLabel(i int, tool string) string {
 		}
 		return "Always allow " + tool + " in this session"
 	case 2:
-		return "Deny"
+		return "Decline"
 	case 3:
-		return "Deny + add instruction"
+		return "Decline + add instruction"
 	}
-	return "Deny"
+	return "Decline"
 }
 
 // approvalLines draws the list; the lines replace the bottom of the feed.
@@ -89,21 +133,27 @@ func (m model) approvalLines(w, maxH int, st styles) []string {
 	if strings.HasPrefix(toolLabel, "mcp__") || toolLabel == "create_mcp_server" || toolLabel == "validate_mcp_server" || toolLabel == "create_skill" {
 		toolLabel = "Relay capability"
 	}
-	hint := "↑↓ select · enter confirm · y once · a always · n deny · i add instruction"
+	hint := "↑↓ choose · enter confirm · y allow · n decline · i add instruction"
 	if ev.Tool == "oauth_connect" {
-		hint = "↑↓ select · enter confirm · y/a approve once · n deny"
+		hint = "↑↓ choose · enter confirm · y approve · n cancel"
+	} else if ev.Tool == "ask_user" {
+		hint = "↑↓ choose · 1-6 quick select · enter answer · o other · esc skip"
 	}
-	head := st.red.Render("⚠ approval needed") + st.dim.Render(" · "+toolLabel+" · "+hint)
+	headText := "◆ Your confirmation"
+	if ev.Tool == "ask_user" {
+		headText = "◆ A quick question"
+	}
+	head := st.accentBold.Render(headText) + st.dim.Render(" · "+toolLabel+" · "+hint)
 
 	what := ev.Desc
+	if q := questionPrompt(ev); q != "" {
+		what = q
+	}
 	if what == "" {
 		what = ev.Args
 	}
 	lines := []string{head}
-	options := approvalOptions
-	if ev.Tool == "oauth_connect" || ev.Tool == "switch_model" {
-		options = approvalOptions[:3]
-	}
+	options := approvalOptionsFor(ev)
 	descMax := min(4, max(0, maxH-1-len(options)))
 	shown := wrapText(what, max(10, w-4))
 	truncated := len(shown) > descMax
@@ -119,15 +169,23 @@ func (m model) approvalLines(w, maxH int, st styles) []string {
 
 	labelW := 0
 	for i := range options {
-		labelW = max(labelW, runeLen(approvalLabel(i, ev.Tool)))
+		labelW = max(labelW, runeLen(approvalOptionLabel(i, ev.Tool, options[i])))
 	}
 	labelW = min(labelW, max(14, w-8))
 	for i, o := range options {
-		label := padRight(shorten(approvalLabel(i, ev.Tool), labelW), labelW)
+		label := padRight(shorten(approvalOptionLabel(i, ev.Tool, o), labelW), labelW)
+		rightHint := o.hint
+		if ev.Tool == "ask_user" && len(o.keys) > 0 {
+			rightHint = o.keys[0]
+		}
 		if i == m.appSel {
-			lines = append(lines, st.accentBold.Render("❯ "+label)+"  "+st.dim.Render(o.hint))
+			row := lipgloss.NewStyle().Foreground(lipgloss.Color("#F1F4F6")).
+				Background(lipgloss.Color(st.sel)).Bold(true).
+				Width(max(1, w-2)).MaxWidth(max(1, w-2)).
+				Render("❯ " + label + "  " + rightHint)
+			lines = append(lines, row)
 		} else {
-			lines = append(lines, "  "+st.text.Render(label)+"  "+st.dim.Render(o.hint))
+			lines = append(lines, "  "+st.text.Render(label)+"  "+st.dim.Render(rightHint))
 		}
 	}
 	return lines

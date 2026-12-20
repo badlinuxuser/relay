@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -221,9 +222,22 @@ func gwFailure(err error) (int, string) {
 			return http.StatusPaymentRequired, "provider_billing_error"
 		case pe.Auth:
 			return http.StatusBadGateway, "provider_auth_error"
+		case pe.Status == http.StatusBadRequest || pe.Status == http.StatusNotFound ||
+			pe.Status == http.StatusRequestEntityTooLarge || pe.Status == http.StatusUnprocessableEntity:
+			// The provider refused the request itself (a bad parameter, a prompt that is too long, a model
+			// with no endpoint for tools). Asking again will not change that, so the client must not
+			// see a 502 (Claude Code and others retry those ten times and show nothing of the reason):
+			// it gets a 400 with the provider's own words.
+			return http.StatusBadRequest, "invalid_request_error"
 		}
 	}
 	return http.StatusBadGateway, "upstream_error"
+}
+
+// gwLog writes a failed gateway request to relayd.log: which endpoint, which model, what went wrong.
+// The client sees the message too, but only the log tells what happened when the client hides it.
+func gwLog(r *http.Request, model string, status int, err error) {
+	log.Printf("gateway %s %s model=%q -> %d: %v", r.Method, r.URL.Path, model, status, err)
 }
 
 func (s *Server) handleGatewayModels(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +260,10 @@ type gwModel struct {
 // A short name from [[models]] stands for its model, which is then not listed a second time.
 func (s *Server) gwModelList(r *http.Request) []gwModel {
 	snap := s.cat.Get(r.Context(), false)
+	if r.URL.Query().Get("complete") != "" {
+		// a program that takes the list once at its start: do not hand it a list with holes
+		snap = s.cat.Complete(r.Context(), 10*time.Second)
+	}
 	var data []gwModel
 	seen := map[string]bool{}
 	covered := map[string]bool{}
@@ -439,6 +457,7 @@ func (s *Server) handleGatewayChat(w http.ResponseWriter, r *http.Request) {
 			return // the client went away: nobody is left to answer
 		}
 		status, typ := gwFailure(err)
+		gwLog(r, req.Model, status, err)
 		if gw.opened { // the headers are gone already: the error goes into the stream
 			gw.raw(map[string]any{"error": map[string]any{"message": err.Error(), "type": typ}})
 			gw.done()

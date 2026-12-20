@@ -15,7 +15,7 @@ Relay's MCP client targets protocol `2025-06-18` and accepts `2025-03-26` for le
 
 | Method and path | Description |
 |---|---|
-| `GET /api/health` | no authorization: `{"ok":true,"version":"0.5.0"}`; a client restarts a backend of another version |
+| `GET /api/health` | no authorization: `{"ok":true,"version":"0.5.3"}`; a client restarts a backend of another version |
 | `GET /api/status` | modes (`name`, `effort`: the reasoning level, `max_steps`: a mode is a depth of thinking, not a model), `default_model` and `default_chain` (the model Relay uses when none is chosen, and the ones it falls back to; only what can be used now), models, providers (number of keys and how many are usable), processes, local servers that answer now (`servers`), usage, presets, MCP (`mcp`: names of connected servers; `mcp_servers`: the servers without their tools; `mcp_error`), `skills` (installed, with `enabled` and `builtin`), and the user's `settings` |
 | `GET /api/models` | every model to choose from: the ones the providers report (`ollama/…`, `ollama-cloud/…`, `gemini/…`), official providers first; a provider without access adds nothing (models from the config show only with `discover = "none"`); `providers` has the number found, `local`, `skipped` ("no key") and `error`. `?refresh=1` asks the providers again; adding or deleting a key clears the 60 s cache by itself |
 | `GET /api/sessions` | list of sessions (no messages), with `tokens_in`, `tokens_out`, `cost` |
@@ -26,7 +26,7 @@ Relay's MCP client targets protocol `2025-06-18` and accepts `2025-03-26` for le
 | `GET /api/session-list` | sessions for the settings page: id, title, mode, updated, number of messages, tokens, cost |
 | `POST /api/sessions/{id}/settings` | `{"mode","model","preset","agent","workspace"}`; omitted fields do not change (`workspace` is the folder the agent works in; it must exist) |
 | `POST /api/sessions/{id}/messages` | `{"text":"..."}` → a stream of SSE events |
-| `POST /api/approvals/{id}` | `{"decision":"allow\|always\|deny"}` (id from the `approval` event) |
+| `POST /api/approvals/{id}` | `{"decision":"allow\|always\|deny"}` for approvals; structured questions use `answer_index:<n>`, `answer_text:<text>` or `skip` (id from the `approval`/`question` event) |
 | `POST /api/compare` | `{"text","models":["a","b"],"preset"}` → a stream of events with a `slot` field |
 | `POST /api/processes/{name}/{start\|stop}` | manage local processes; the body of start may carry `{"args":[...]}` (added to the args of the config; without it the arguments saved in the settings are used); the answer is `{"processes":[...],"already":bool}` |
 | `GET /api/settings` | `{"settings":{...},"modes":[...],"processes":[...]}` |
@@ -52,7 +52,7 @@ Relay's MCP client targets protocol `2025-06-18` and accepts `2025-03-26` for le
 | `GET /ui/keys` | the API keys page (HTML, no authorization; it takes the token from `#token=...` in the URL) |
 | `GET /ui/settings` | the settings page (HTML, same way as the keys page); opened by `/settings` |
 | `POST /api/shutdown` | stop the backend |
-| `GET /v1/models`, `POST /v1/chat/completions` | OpenAI-compatible gateway |
+| `GET /v1/models`, `POST /v1/chat/completions`, `POST /v1/responses` | OpenAI-compatible Chat Completions gateway and Responses API (text + function calls; Responses streaming events) |
 
 One request runs in a session at a time (otherwise 409).
 Cancel: close the HTTP connection of the stream and the run stops. When a tool needs OAuth, the event stream first emits a separate `approval` event with `tool: "oauth_connect"`; an `allow` or `always` decision starts this attempt only; neither is remembered. The later `auth` event carries the provider URL. OAuth approval is separate from approval of the tool's business action.
@@ -67,12 +67,18 @@ Cancel: close the HTTP connection of the stream and the run stops. When a tool n
 | `stream_speed` | `instant`, `fast`, `normal`, `slow` | how fast the interface types out the answer (the backend always streams at network speed) |
 | `sidebar` | `auto`, `hidden` | the side panel of the terminal interface |
 | `mascot` | bool | draw the mascot |
+| `mascot_name` | string | `"relay"` (built-in pixel mascot), the name of a file or folder in `<home>/mascots/`, or a path to a picture (`.txt`, `.png`, `.jpg`, `.gif`) or a folder of frames |
+| `mascot_art` | string | old: the text of one static picture; used only while `mascot_name` is `"relay"` |
 | `text_width` | 0 or 40–240 | wrap the chat at this many columns (0 = full width) |
 | `mouse` | bool | the interface captures the mouse; off means text can be selected freely |
 | `default_mode` | mode name or "" | the mode of new sessions |
 | `autostart` | `{name: bool}` | start the process with the backend (overrides `autostart` of config.toml) |
 | `process_args` | `{name: "args"}` | arguments used when a process is started without any |
 | `keep_backend` | bool | do not stop the backend when the interface quits |
+
+`GET /api/mascots` lists the mascots: `{"dir", "selected", "mascots": [{id, title, description, kind, frames, animated, builtin, error}]}`.
+`GET /api/mascots/{id}/preview` gives the frames of one mascot of the folder (`frames`, `hold_ms`, `fps` for text, or `image`, a `data:` URL, for pictures).
+`POST /api/settings` refuses (400) a `mascot_name` that cannot be loaded.
 
 ## Stream events
 
@@ -222,3 +228,19 @@ Current limitations are intentional and must not be mistaken for full specificat
 - Settings: `suggestions` (bool, default true): the buttons under the answers of the ordinary chat (interface only).
 - `POST /api/sessions/{id}/messages`: new field `ask_only` (bool). With it the message is answered without tools for this one turn even if the agent is on (the agent stays on). The "Writing the tools or skills" button uses it, so that the model asks first.
 - In Ultra-Coding the events `thinking`, `tool_call` and `tool_result` of the leader carry `model`.
+
+
+## Structured clarification questions
+
+The agent may emit a `question` event when it calls the built-in `ask_user` tool. The event includes
+the question and its options in `args`. The terminal UI renders selectable rows; the user can choose
+an option, enter a custom answer when `allow_other` is true, or skip. The result is returned to the
+model as a tool result. This interaction is distinct from permission approvals.
+
+## OpenAI Responses API
+
+`POST /v1/responses` accepts a model ID from `GET /v1/models`, `instructions`, string or item-array
+`input`, function tools, `max_output_tokens`, `temperature`, `reasoning.effort`, and `stream`.
+Function calls and their outputs are translated to Relay's internal tool-call messages. Streaming
+uses Responses-style lifecycle, message, function-argument and completion events. Built-in hosted
+tools, image/audio input and stateful `previous_response_id` are not implemented.

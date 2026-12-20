@@ -3,13 +3,16 @@
 package proto
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
 	"time"
 
 	"relay/internal/provider"
 	"relay/internal/settings"
 )
 
-const Version = "0.5.1"
+const Version = "0.5.4"
 
 // UltraWarning is shown before Ultra-Coding is switched on.
 const UltraWarning = "Ultra-Coding sends one task to several models at once and the leader reads all of their answers. " +
@@ -27,6 +30,7 @@ const UltraWarning = "Ultra-Coding sends one task to several models at once and 
 //	team_usage   расход токенов и стоимость моделей команды Ultra-Coding (In, Out, Cost, Model); Context — размер последнего запроса модели
 //	tool_call    агент вызывает инструмент Tool (Args, Desc)
 //	approval     нужно подтверждение действия; CallID это id для POST /api/approvals/{id}
+//	question     модель просит уточнение; Args содержит question/options/allow_other, ответ возвращается через тот же endpoint
 //	progress     инструмент Tool сообщает, что делает: Text это подпись, Stage из Stages это шаг
 //	auth         агент ждёт, пока пользователь войдёт в сервис Tool (коннектор): Text это адрес
 //	             страницы входа, её надо открыть в браузере; перед этим отдельное approval событие подтверждает запуск OAuth
@@ -57,9 +61,26 @@ type Event struct {
 
 // DaemonInfo лежит в <home>/daemon.json, по нему интерфейсы находят бэкенд.
 type DaemonInfo struct {
-	Addr  string `json:"addr"`
-	Token string `json:"token"`
-	PID   int    `json:"pid"`
+	Addr    string `json:"addr"`
+	Token   string `json:"token"`
+	PID     int    `json:"pid"`
+	BuildID string `json:"build_id,omitempty"` // binary fingerprint; detects rebuilds that keep the same release version
+}
+
+// ExecutableBuildID returns a SHA-256 fingerprint of the running executable. The daemon stores
+// this when it starts; a newly installed binary compares it on Connect, so rebuilding the same
+// semantic version still restarts the old daemon and loads new embedded assets/config code.
+func ExecutableBuildID() (string, error) {
+	path, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 type SessionInfo struct {
@@ -80,6 +101,9 @@ type SessionInfo struct {
 	// Context is the prompt size of the newest request: what the conversation weighs now.
 	// TokensIn adds up the prompts of all requests, and every request sends the whole history again.
 	Context int `json:"context"`
+	// Segment: how many times the context was handed over to a new internal session (0 = never).
+	// It is one session for the user either way.
+	Segment int `json:"segment,omitempty"`
 }
 
 type CreateSessionReq struct {
@@ -137,7 +161,7 @@ type CompareReq struct {
 }
 
 type ApprovalReq struct {
-	Decision string `json:"decision"` // allow | always | deny
+	Decision string `json:"decision"` // approval: allow | always | deny; question: answer_index:<n> | answer_text:<text> | skip
 }
 
 type ModelInfo struct {
@@ -152,6 +176,10 @@ type ModelInfo struct {
 	// provider's own model list (otherwise it comes from config.toml).
 	Kind   string `json:"kind,omitempty"`
 	Listed bool   `json:"listed,omitempty"`
+	// Group is what the model is listed under when that is not Provider (opencode-go models are
+	// listed under "opencode"); Variant marks them inside the group ("go"). Both empty otherwise.
+	Group   string `json:"group,omitempty"`
+	Variant string `json:"variant,omitempty"`
 }
 
 // ModelsProvider tells how fetching the model list of one provider went.
@@ -160,6 +188,7 @@ type ModelsProvider struct {
 	Count   int    `json:"count"`
 	Local   bool   `json:"local,omitempty"`   // a server on this computer
 	Skipped string `json:"skipped,omitempty"` // "no key" | "disabled"
+	Stale   bool   `json:"stale,omitempty"`   // last known model list is used after a temporary outage
 	Error   string `json:"error,omitempty"`
 }
 
@@ -203,6 +232,8 @@ type ProviderKeys struct {
 	KeyOptional bool `json:"key_optional,omitempty"`
 	// Group: official | external | local (the keys page lists them in this order).
 	Group string `json:"group,omitempty"`
+	// Members: the providers shown on this card (its own name first), when more than one: opencode + opencode-go.
+	Members []string `json:"members,omitempty"`
 }
 
 type KeysResp struct {

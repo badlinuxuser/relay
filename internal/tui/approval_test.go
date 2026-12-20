@@ -62,8 +62,8 @@ func TestApprovalListIsDrawnAboveInput(t *testing.T) {
 	m := approvalModel()
 	m.input.SetValue("half typed message")
 	out := m.View()
-	for _, want := range []string{"approval needed", "run_shell", "run: go test ./... && go vet ./...",
-		"❯ Allow once", "Always allow run_shell in this session", "Deny", "Deny + add instruction", "Choose an action in the list above"} {
+	for _, want := range []string{"Your confirmation", "run_shell", "run: go test ./... && go vet ./...",
+		"❯ Allow once", "Always allow run_shell in this session", "Decline", "Decline + add instruction", "Choose an action in the list above"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view lacks %q", want)
 		}
@@ -174,6 +174,25 @@ func TestSpecialApprovalsDoNotExposeSteeringRowOrPanic(t *testing.T) {
 		m.approvalKey("down")
 		if got := m.approvalKey("enter"); got != "deny" && tool == "oauth_connect" {
 			t.Fatalf("%s: expected deny on third row, got %q", tool, got)
+		}
+	}
+}
+
+func TestStructuredQuestionOptionsAndCustomAnswer(t *testing.T) {
+	m := testModel()
+	m.approval = &proto.Event{Type: "question", Tool: "ask_user", CallID: "q1",
+		Args: `{"question":"Which output format?","options":["JSON","YAML","Markdown"],"allow_other":true}`}
+	if got := m.approvalKey("2"); got != "answer_index:1" {
+		t.Fatalf("number shortcut: %q", got)
+	}
+	m.appSel = 0
+	if got := m.approvalKey("o"); got != "other" {
+		t.Fatalf("custom answer shortcut: %q", got)
+	}
+	lines := strings.Join(m.approvalLines(80, 20, newStyles(themeFor("small", 0))), "\n")
+	for _, want := range []string{"A quick question", "Which output format?", "JSON", "YAML", "Markdown", "Type another answer", "Skip question"} {
+		if !strings.Contains(lines, want) {
+			t.Errorf("question UI lacks %q: %s", want, lines)
 		}
 	}
 }

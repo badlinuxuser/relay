@@ -33,9 +33,9 @@ func New(cfg *config.Config, tr *usage.Tracker, src provider.Source) *Router {
 		k := provider.NewKeys(p.KeyName(), p.APIKeyEnv, src, p.NeedsKey())
 		r.keys[p.Name] = k
 		if p.Kind == "anthropic" {
-			r.clients[p.Name] = provider.NewAnthropic(p.Name, p.BaseURL, k, p.Headers)
+			r.clients[p.Name] = provider.Retrying(provider.NewAnthropic(p.Name, p.BaseURL, k, p.Headers))
 		} else {
-			r.clients[p.Name] = provider.NewOpenAI(p.Name, p.BaseURL, k, p.Headers)
+			r.clients[p.Name] = provider.Retrying(provider.NewOpenAI(p.Name, p.BaseURL, k, p.Headers))
 		}
 	}
 	return r
@@ -407,16 +407,20 @@ func (r *Router) nextOfProvider(prov, after string, needTools bool, tried map[st
 }
 
 // StreamAsk answers with the first model of the chain. If it fails in a way another model
-// might fix (a limit, no credit, a server error), it offers the next model of the SAME
-// provider, one after another, until one answers or the provider has none left:
+// might fix (a limit, no credit, a server error that did not pass after the retries of
+// provider.Retrying), it goes on in two stages:
+//
+//  1. the next model of the SAME provider, one after another, until one answers or the provider has none left;
+//  2. then the models of the rest of the chain (default_model and fallback, which may belong to other
+//     providers), skipping providers that cannot help (no key, no credit, resting after a limit).
+//     Without this stage a limit on one provider (a Gemini quota) left no way to send anything at all.
+//
+// Every switch is offered through ask first:
 //
 //   - ask returns "allow": switch and go on; "always": switch now and from then on without asking;
 //   - "deny": the request ends with the error of the model that failed;
 //   - ask == nil: switch without asking;
-//   - no model of the provider answered: the error says so and points to /keys.
-//
-// Models of other providers are never used here: the provider the user chose is the one
-// whose models are tried.
+//   - nothing answered: the error says what each model said and points to /keys.
 func (r *Router) StreamAsk(ctx context.Context, chain []string, req provider.Request, emit func(provider.Event) error, ask Ask) (string, error) {
 	if len(chain) == 0 {
 		return "", errors.New("no models to try")
@@ -437,24 +441,63 @@ func (r *Router) StreamAsk(ctx context.Context, chain []string, req provider.Req
 	var fails []failure
 	tried := map[string]bool{}
 	allLimited, allNoKey := true, true
+	var lastPE *provider.Error
+	var lastErr error
 
-	for {
-		tried[normName(m.Name)] = true
-		emitted, err := r.attempt(ctx, cur, m, req, emit)
-		if err == nil {
-			return cur, nil
-		}
-		var pe *provider.Error
-		if emitted || ctx.Err() != nil || !errors.As(err, &pe) || !pe.Retryable {
-			return cur, err
-		}
-		fails = append(fails, failure{cur, shorten(pe.Msg, 90)})
+	// note records a failed model and tells whether the whole provider is out.
+	note := func(id string, pe *provider.Error) {
+		lastPE = pe
+		fails = append(fails, failure{id, shorten(pe.Msg, 90)})
 		if !pe.RateLimited {
 			allLimited = false
 		}
 		if !pe.NoKey {
 			allNoKey = false
 		}
+	}
+	// consent asks the user (or not) before the switch; stop is true when the request must end.
+	consent := func(from, to, why string) (stop bool) {
+		if ask == nil {
+			return false
+		}
+		switch ask(from, to, why) {
+		case "deny":
+			return true
+		case "always":
+			ask = nil
+		}
+		return false
+	}
+	reason := func(pe *provider.Error) string {
+		why := shorten(pe.Msg, 80)
+		if pe.Billing {
+			why = "no credit or the plan does not include it: " + why
+		}
+		return why
+	}
+	tagOf := func(pe *provider.Error) string {
+		switch {
+		case pe.RateLimited:
+			return "rate_limit"
+		case pe.NoKey:
+			return "no_key"
+		}
+		return "fallback"
+	}
+
+	// Stage 1: the same provider.
+	for {
+		tried[normName(m.Name)] = true
+		emitted, err := r.attempt(ctx, cur, m, req, emit)
+		if err == nil {
+			return cur, nil
+		}
+		lastErr = err
+		var pe *provider.Error
+		if emitted || ctx.Err() != nil || !errors.As(err, &pe) || !pe.Retryable {
+			return cur, err
+		}
+		note(cur, pe)
 		if r.providerWide(prov, pe) || len(tried) >= maxTries {
 			break // the other models of this provider would fail the same way
 		}
@@ -462,29 +505,56 @@ func (r *Router) StreamAsk(ctx context.Context, chain []string, req provider.Req
 		if nx == "" {
 			break
 		}
-		why := shorten(pe.Msg, 80)
-		if pe.Billing {
-			why = "no credit or the plan does not include it: " + why
+		why := reason(pe)
+		if consent(cur, nx, why) {
+			return cur, err // the user does not want another model: show why this one failed
 		}
-		if ask != nil {
-			switch ask(cur, nx, why) {
-			case "deny":
-				return cur, err // the user does not want another model: show why this one failed
-			case "always":
-				ask = nil
-			}
-		}
-		tag := "fallback"
-		switch {
-		case pe.RateLimited:
-			tag = "rate_limit"
-		case pe.NoKey:
-			tag = "no_key"
-		}
-		_ = emit(provider.Event{Kind: provider.EvNotice, Tag: tag,
+		_ = emit(provider.Event{Kind: provider.EvNotice, Tag: tagOf(pe),
 			Text: fmt.Sprintf("%s unavailable (%s), trying %s from the same provider", cur, why, nx)})
 		cur = nx
 		m, _ = r.cfg.ModelByID(cur)
+	}
+
+	// Stage 2: the rest of the chain, which may be other providers.
+	badProv := map[string]bool{prov: true}
+	crossed := false
+	for _, id := range chain[1:] {
+		cm, ok := r.cfg.ModelByID(id)
+		if !ok || badProv[cm.Provider] || (needTools && !cm.Tools) || r.keyless(cm) || r.resting(cm) ||
+			snap.Missing(cm.Provider, cm.Name) {
+			continue
+		}
+		if cm.Provider == prov { // already tried above
+			continue
+		}
+		why := "no other model of " + prov + " answered"
+		if lastPE != nil {
+			why = reason(lastPE)
+		}
+		if consent(cur, id, why) {
+			return cur, lastErr
+		}
+		crossed = true
+		tag := "fallback"
+		if lastPE != nil {
+			tag = tagOf(lastPE)
+		}
+		_ = emit(provider.Event{Kind: provider.EvNotice, Tag: tag,
+			Text: fmt.Sprintf("%s unavailable (%s), falling back to %s (%s)", cur, why, id, cm.Provider)})
+		cur, m = id, cm
+		emitted, err := r.attempt(ctx, cur, m, req, emit)
+		if err == nil {
+			return cur, nil
+		}
+		lastErr = err
+		var pe *provider.Error
+		if emitted || ctx.Err() != nil || !errors.As(err, &pe) || !pe.Retryable {
+			return cur, err
+		}
+		note(cur, pe)
+		if r.providerWide(cm.Provider, pe) {
+			badProv[cm.Provider] = true
+		}
 	}
 
 	parts := make([]string, 0, len(fails))
@@ -492,6 +562,10 @@ func (r *Router) StreamAsk(ctx context.Context, chain []string, req provider.Req
 		parts = append(parts, f.id+": "+f.why)
 	}
 	p, _ := r.cfg.ProviderByName(prov)
+	if crossed {
+		return "", &provider.Error{Provider: prov, NoKey: allNoKey, RateLimited: allLimited,
+			Msg: fmt.Sprintf("none of the models could answer (%s). %s", strings.Join(parts, " | "), advice(p.IsLocal()))}
+	}
 	return "", &provider.Error{Provider: prov, NoKey: allNoKey, RateLimited: allLimited,
 		Msg: fmt.Sprintf("none of the models of %s is working (%s). %s", prov, strings.Join(parts, " | "), advice(p.IsLocal()))}
 }

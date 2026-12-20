@@ -317,22 +317,35 @@ func (m model) sidebar(w, h int, th theme, st styles) []string {
 		set = m.sprites["small"]
 	}
 	mood := m.mc.frame(now)
-	if cols, rows := set.size(mood); m.appSettings().Mascot && m.appSettings().SidebarSections.Mascot && rows > 0 && h >= rows+14+max(1, len(m.runningList()))+m.extHeight() {
-		var art string
-		if p, on := m.transition(); on {
-			scan := mixHex(th.accent, "#FFFFFF", 0.6)
-			art = renderSprite(set, m.sprites[spriteKey(m.transFrom)], mood, m.frame, th.card, int(p*float64(cols)), scan)
-		} else {
-			art = renderSprite(set, nil, mood, m.frame, th.card, -1, "")
+	if m.appSettings().Mascot {
+		// room is the number of rows the picture may take: what is left below the blocks that follow it
+		room := h - 14 - max(1, len(m.runningList())) - m.extHeight()
+		var art []string
+		switch {
+		case m.mv.pack != nil:
+			art = m.packArt(min(w-2, 44), min(room, 18), w-2, mood, th.card)
+		case strings.TrimSpace(m.legacyArt()) != "":
+			art = strings.Split(m.legacyArt(), "\n")
+		default:
+			if cols, rows := set.size(mood); rows > 0 && room >= rows {
+				var drawn string
+				if p, on := m.transition(); on {
+					scan := mixHex(th.accent, "#FFFFFF", 0.6)
+					drawn = renderSprite(set, m.sprites[spriteKey(m.transFrom)], mood, m.frame, th.card, int(p*float64(cols)), scan)
+				} else {
+					drawn = renderSprite(set, nil, mood, m.frame, th.card, -1, "")
+				}
+				art = strings.Split(drawn, "\n")
+			}
 		}
-		lines = append(lines, "")
-		for _, l := range strings.Split(art, "\n") {
-			lines = append(lines, " "+l)
+		if len(art) > 0 {
+			lines = append(lines, "")
+			for _, l := range art {
+				lines = append(lines, " "+st.accent.Render(lipgloss.NewStyle().MaxWidth(w-2).Render(l)))
+			}
+			lines = append(lines, "")
 		}
-		lines = append(lines, "")
-	}
 
-	if m.appSettings().Mascot && m.appSettings().SidebarSections.Mascot {
 		label, say := m.mc.caption(now)
 		lines = append(lines, " "+st.accentBold.Render("◆ "+label))
 		if say != "" {
@@ -342,6 +355,9 @@ func (m model) sidebar(w, h int, th theme, st styles) []string {
 				}
 				lines = append(lines, " "+st.dim.Render(l))
 			}
+		}
+		if m.mv.err != "" {
+			lines = append(lines, " "+st.dim.Render(shorten("mascot: "+m.mv.err, w-2)))
 		}
 	}
 
@@ -438,7 +454,7 @@ func (m model) header(st styles) string {
 	if m.cl == nil {
 		s += st.dim.Render("  connecting…")
 	}
-	if !m.showSidebar() && m.appSettings().Mascot && m.appSettings().SidebarSections.Mascot {
+	if !m.showSidebar() && m.appSettings().Mascot {
 		label, _ := m.mc.caption(m.now())
 		s += "  " + st.dim.Render("· "+label)
 	}

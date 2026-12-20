@@ -51,7 +51,9 @@ func TestOpenAIReportsAnAnswerCutByTheLimit(t *testing.T) {
 }
 
 func TestAnthropicReportsMaxTokensAndKeepsTheCutToolCall(t *testing.T) {
-	sse := func(w http.ResponseWriter, event, data string) { fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data) }
+	sse := func(w http.ResponseWriter, event, data string) {
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		sse(w, "message_start", `{"type":"message_start","message":{"usage":{"input_tokens":5}}}`)

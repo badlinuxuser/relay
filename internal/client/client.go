@@ -23,8 +23,9 @@ import (
 )
 
 type Client struct {
-	Base  string
-	Token string
+	Base    string
+	Token   string
+	BuildID string
 	// Spawned: бэкенд запущен этим клиентом (его же и останавливаем при выходе).
 	Spawned bool
 
@@ -35,13 +36,18 @@ type Client struct {
 
 func newClient(info proto.DaemonInfo) *Client {
 	return &Client{
-		Base:   "http://" + info.Addr,
-		Token:  info.Token,
-		short:  &http.Client{Timeout: 20 * time.Second},
-		long:   &http.Client{Timeout: 150 * time.Second},
-		stream: &http.Client{},
+		Base:    "http://" + info.Addr,
+		Token:   info.Token,
+		BuildID: info.BuildID,
+		short:   &http.Client{Timeout: 20 * time.Second},
+		long:    &http.Client{Timeout: 150 * time.Second},
+		stream:  &http.Client{},
 	}
 }
+
+// NewAt makes a client for a backend that is already running at addr ("127.0.0.1:8787"), with its token.
+// Connect finds the backend by itself; this is for tests and for tools that know the address.
+func NewAt(addr, token string) *Client { return newClient(proto.DaemonInfo{Addr: addr, Token: token}) }
 
 func readInfo(home string) (proto.DaemonInfo, error) {
 	var info proto.DaemonInfo
@@ -73,7 +79,8 @@ func (c *Client) health() (bool, string) {
 
 func (c *Client) healthy() bool {
 	ok, ver := c.health()
-	return ok && ver == proto.Version
+	buildID, err := proto.ExecutableBuildID()
+	return ok && err == nil && ver == proto.Version && c.BuildID != "" && c.BuildID == buildID
 }
 
 // Connect подключается к работающему бэкенду или запускает его в фоне
@@ -83,13 +90,17 @@ func Connect(spawn bool) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	buildID, err := proto.ExecutableBuildID()
+	if err != nil {
+		return nil, fmt.Errorf("identify Relay executable: %w", err)
+	}
 	if info, err := readInfo(home); err == nil {
 		c := newClient(info)
 		if ok, ver := c.health(); ok {
-			if ver == proto.Version {
+			if ver == proto.Version && info.BuildID != "" && info.BuildID == buildID {
 				return c, nil
 			}
-			// запущен бэкенд другой версии (например, после обновления): останавливаем
+			// запущен другой релиз или другой бинарник той же версии (например, после make install): останавливаем
 			c.Shutdown()
 			time.Sleep(800 * time.Millisecond)
 		}
@@ -253,6 +264,12 @@ func (c *Client) Sessions() ([]proto.SessionInfo, error) {
 	var out []proto.SessionInfo
 	err := c.do("GET", "/api/sessions", nil, &out)
 	return out, err
+}
+
+// DeleteSession deletes a session with everything that was saved for it. The backend refuses while the
+// session is answering.
+func (c *Client) DeleteSession(id string) error {
+	return c.do("DELETE", "/api/sessions/"+id, nil, nil)
 }
 
 func (c *Client) GetSession(id string) (*proto.SessionInfo, error) {

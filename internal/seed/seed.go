@@ -6,7 +6,8 @@
 //   - a file that is missing is made;
 //   - a file that the user changed is never touched again;
 //   - a file that is still as Relay made it is updated when a new version of Relay has a better one;
-//   - a file that the user deleted is not made again.
+//   - a non-mascot file that the user deleted is not made again;
+//   - missing bundled mascot files are restored, so an incomplete built-in pack cannot persist.
 //
 // What was written is remembered in <home>/seed.json (a checksum of each file as Relay wrote it).
 package seed
@@ -19,7 +20,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
+	"relay/internal/mascot"
 	"relay/internal/ultra"
 )
 
@@ -29,12 +32,16 @@ type File struct {
 	Data []byte
 }
 
-// Defaults lists every file that Relay seeds: the built-in skills and the prompts of Ultra-Coding.
+// Defaults lists every file that Relay seeds: the built-in skills, the prompts of Ultra-Coding and the
+// base mascots (mascots/).
 // No tools are written as files: Relay's own tools are program code.
 func Defaults(builtinSkills fs.FS) []File {
 	files := []File{
 		{"prompts/ultra-leader.md", []byte(ultra.DefaultLeaderPrompt + "\n")},
 		{"prompts/ultra-member.md", []byte(ultra.DefaultMemberPrompt + "\n")},
+	}
+	for _, f := range mascot.Defaults() {
+		files = append(files, File{f.Rel, f.Data})
 	}
 	if builtinSkills != nil {
 		_ = fs.WalkDir(builtinSkills, ".", func(p string, d fs.DirEntry, err error) error {
@@ -94,8 +101,12 @@ func RunFiles(home string, files []File) (Result, error) {
 		cur, err := os.ReadFile(dest)
 		switch {
 		case os.IsNotExist(err):
-			if _, seeded := m.Files[f.Rel]; seeded {
-				continue // the user deleted it: leave it deleted
+			// The bundled mascot packs are part of the installed application, not optional
+			// generated examples. Restore a missing frame/metadata file on upgrade even if
+			// an older seed manifest recorded it. Otherwise a stale manifest can permanently
+			// hide a built-in mascot (notably linux) after a partial install or cleanup.
+			if _, seeded := m.Files[f.Rel]; seeded && !strings.HasPrefix(f.Rel, "mascots/") {
+				continue // an intentionally deleted non-mascot default stays deleted
 			}
 			if err := write(dest, f.Data); err != nil {
 				fail(err)

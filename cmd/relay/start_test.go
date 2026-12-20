@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -25,6 +26,14 @@ func TestParseStart(t *testing.T) {
 	if err != nil || o.model != "gemini/x" || o.launcher != "claude" {
 		t.Errorf("Claude Relay model option: %+v %v", o, err)
 	}
+	o, err = parseStart([]string{"claude", "--default-model", "a/default", "--opus-model", "b/opus", "--sonnet-model", "c/sonnet", "--haiku-model", "d/haiku"})
+	if err != nil || o.defaultModel != "a/default" || o.opusModel != "b/opus" || o.sonnetModel != "c/sonnet" || o.haikuModel != "d/haiku" {
+		t.Errorf("Claude role model options: %+v %v", o, err)
+	}
+	o, err = parseStart([]string{"codex", "--model", "openrouter/openai/gpt-5", "--", "--full-auto"})
+	if err != nil || o.launcher != "codex" || o.model != "openrouter/openai/gpt-5" || len(o.args) != 1 || o.args[0] != "--full-auto" {
+		t.Errorf("Codex options: %+v %v", o, err)
+	}
 	o, err = parseStart([]string{"claude", "--model", "gemini/x", "--", "--verbose"})
 	if err != nil || o.model != "gemini/x" || len(o.args) != 1 || o.args[0] != "--verbose" {
 		t.Errorf("Claude options split: %+v %v", o, err)
@@ -40,7 +49,7 @@ func TestParseStart(t *testing.T) {
 
 func TestStartHelpDescribesLaunchersAndProblems(t *testing.T) {
 	for _, want := range []string{"opencode", "openclaw", "--configure", "OPENCODE_CONFIG_CONTENT", "daemon.json",
-		"Examples:", "Common problems:", "relay keys", "Requirements:", "model_not_found", "do not exist any more", "four role slots", "--list"} {
+		"Examples:", "Common problems:", "relay keys", "Requirements:", "model_not_found", "do not exist any more", "four role slots", "--list", "codex", "Responses API", "--default-model"} {
 		if !strings.Contains(startHelp, want) {
 			t.Errorf("the help of relay start lacks %q", want)
 		}
@@ -63,25 +72,28 @@ func TestOpenCodeConfigListsTheRealModels(t *testing.T) {
 		t.Errorf("the token is read from the environment and there are no modes: %s", text)
 	}
 	var cfg struct {
-		Model    string `json:"model"`
-		Provider map[string]struct {
-			NPM     string            `json:"npm"`
-			Options map[string]string `json:"options"`
-			Models  map[string]struct {
-				Name     string `json:"name"`
-				ToolCall bool   `json:"tool_call"`
+		Model     string `json:"model"`
+		Providers map[string]struct {
+			Package   string            `json:"package"`
+			Settings  map[string]string `json:"settings"`
+			Discovery map[string]string `json:"discovery"`
+			Models    map[string]struct {
+				Name         string `json:"name"`
+				Capabilities struct {
+					Tools bool `json:"tools"`
+				} `json:"capabilities"`
 			} `json:"models"`
-		} `json:"provider"`
+		} `json:"providers"`
 	}
 	if err := json.Unmarshal([]byte(text), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	p := cfg.Provider["relay"]
-	if p.NPM != "@ai-sdk/openai-compatible" || p.Options["baseURL"] != "http://127.0.0.1:8787/v1" ||
-		p.Options["apiKey"] != "{env:RELAY_GATEWAY_TOKEN}" || len(p.Models) != 2 {
+	p := cfg.Providers["relay"]
+	if p.Package != "@opencode/ai/providers/openai-compatible" || p.Settings["baseURL"] != "http://127.0.0.1:8787/v1" ||
+		p.Settings["apiKey"] != "{env:RELAY_GATEWAY_TOKEN}" || p.Discovery["format"] != "openai" || len(p.Models) != 2 {
 		t.Errorf("config: %+v", cfg)
 	}
-	if m := p.Models["ollama/granite4.1:3b"]; m.Name != "ollama/granite4.1:3b" || !m.ToolCall {
+	if m := p.Models["ollama/granite4.1:3b"]; m.Name != "ollama/granite4.1:3b" || !m.Capabilities.Tools {
 		t.Errorf("model: %+v", m)
 	}
 	if cfg.Model != "" {
@@ -90,6 +102,59 @@ func TestOpenCodeConfigListsTheRealModels(t *testing.T) {
 	selected, err := opencodeConfigSelected("http://127.0.0.1:8787/v1", testModels(), "gemini/gemini-2.5-flash")
 	if err != nil || !strings.Contains(selected, `"model":"relay/gemini/gemini-2.5-flash"`) {
 		t.Errorf("selected OpenCode model: %s (%v)", selected, err)
+	}
+}
+
+func TestOpenCodeLaunchEnvironmentReplacesStaleRelayValues(t *testing.T) {
+	env := withEnv(
+		[]string{"PATH=/bin", "OPENCODE_CONFIG_CONTENT={}", "RELAY_GATEWAY_TOKEN=old", "RELAY_GATEWAY_URL=http://old"},
+		`OPENCODE_CONFIG_CONTENT={"provider":{}}`,
+		"RELAY_GATEWAY_TOKEN=new",
+		"RELAY_GATEWAY_URL=http://127.0.0.1:8787/v1",
+	)
+	got := map[string][]string{}
+	for _, item := range env {
+		k, v, ok := strings.Cut(item, "=")
+		if ok {
+			got[k] = append(got[k], v)
+		}
+	}
+	for key, want := range map[string]string{
+		`OPENCODE_CONFIG_CONTENT`: `{"provider":{}}`,
+		"RELAY_GATEWAY_TOKEN":     "new",
+		"RELAY_GATEWAY_URL":       "http://127.0.0.1:8787/v1",
+	} {
+		if len(got[key]) != 1 || got[key][0] != want {
+			t.Errorf("%s = %v, want exactly %q", key, got[key], want)
+		}
+	}
+	if got["PATH"][0] != "/bin" {
+		t.Errorf("PATH was not preserved: %v", got["PATH"])
+	}
+}
+
+func TestOpenCodeConfigEnablesLiveGatewayDiscovery(t *testing.T) {
+	models := make([]gwModelInfo, 444)
+	for i := range models {
+		models[i] = gwModelInfo{ID: fmt.Sprintf("openrouter/vendor/model-%03d", i)}
+	}
+	text, err := opencodeConfig("http://127.0.0.1:8787/v1", models)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal([]byte(text), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	providers := cfg["providers"].(map[string]any)
+	relay := providers["relay"].(map[string]any)
+	discovery := relay["discovery"].(map[string]any)
+	if discovery["format"] != "openai" {
+		t.Fatalf("OpenCode must refresh the provider catalog from the OpenAI-compatible /v1/models endpoint: %v", discovery)
+	}
+	listed := relay["models"].(map[string]any)
+	if len(listed) != 444 || listed["openrouter/vendor/model-443"] == nil {
+		t.Fatalf("startup fallback must include all 444 models, got %d", len(listed))
 	}
 }
 

@@ -78,8 +78,21 @@ func (m model) modelList() []proto.ModelInfo {
 
 func providerLabel(name string) string { return strings.ReplaceAll(name, "-", " ") }
 
+// groupOf is the name a model is listed under: its provider, or the group the provider is joined to
+// (opencode-go models are listed with opencode).
+func groupOf(md proto.ModelInfo) string {
+	if md.Group != "" {
+		return md.Group
+	}
+	return md.Provider
+}
+
 func describeModel(md proto.ModelInfo) string {
-	return providerLabel(md.Provider) + " · " + md.Name
+	s := providerLabel(groupOf(md)) + " · " + md.Name
+	if md.Variant != "" {
+		s += " · " + md.Variant
+	}
+	return s
 }
 
 // pickerItems is the list after filtering: "auto" first, then the models.
@@ -227,10 +240,15 @@ func (m *model) listModels() {
 	var order []string
 	byProv := map[string][]string{}
 	for _, md := range list {
-		if _, ok := byProv[md.Provider]; !ok {
-			order = append(order, md.Provider)
+		g := groupOf(md)
+		if _, ok := byProv[g]; !ok {
+			order = append(order, g)
 		}
-		byProv[md.Provider] = append(byProv[md.Provider], md.Name)
+		name := md.Name
+		if md.Variant != "" {
+			name += " (" + md.Variant + ")"
+		}
+		byProv[g] = append(byProv[g], name)
 	}
 	m.addNotice("Models (/models <text> to pick, or type /models and use ↑↓):")
 	for _, p := range order {

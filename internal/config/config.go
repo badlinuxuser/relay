@@ -4,6 +4,7 @@ package config
 import (
 	_ "embed"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,19 +21,23 @@ var ExampleTOML string
 // reach models through the gateway choose a model and do not see modes.
 var ValidModes = []string{"small", "medium", "hard", "maximum"}
 
-// EffortFor is how hard the model is asked to think in a mode: small answers quickly with little
-// reasoning, medium is balanced, hard and maximum reason as much as the model allows (maximum also
-// gets the longest budget of steps and asks the agent to check its work). The level goes to
-// providers that have such a setting (reasoning_effort); for the others the mode still changes the
-// instruction to the model and the budget of steps.
+// EffortFor is how hard the model is asked to think in a mode, four distinct levels: small answers
+// quickly with little reasoning ("low"), medium is balanced ("medium"), hard reasons thoroughly
+// ("high"), maximum asks for the most the model offers ("xhigh": a model that has no such level is
+// asked for "high", and one that has no reasoning setting at all is not asked; see provider.OpenAI).
+// The level goes to the providers that have such a setting (reasoning_effort: OpenAI, Gemini, OpenRouter,
+// Ollama, DeepSeek, ...); for all the others the mode still changes the instruction given to the
+// model (agent.depthPrompt), the budget of steps and, if config.toml sets it, the temperature.
 func EffortFor(mode string) string {
 	switch mode {
 	case "small":
 		return "low"
 	case "medium":
 		return "medium"
-	case "hard", "maximum", ModeUltra:
+	case "hard":
 		return "high"
+	case "maximum", ModeUltra:
+		return "xhigh"
 	}
 	return ""
 }
@@ -43,33 +48,55 @@ const ModeUltra = "ultra"
 
 // Ultra holds the limits of Ultra-Coding ([ultra] in config.toml). Zero values mean the default.
 type Ultra struct {
-	MaxTeam        int      `toml:"max_team"`        // the most members besides the leader (default 8, at most 8, at least 2)
-	MaxDelegations int      `toml:"max_delegations"` // calls to members in one request (default 12)
-	MaxParallel    int      `toml:"max_parallel"`    // members working at the same moment (default 3)
-	MaxTokens      int      `toml:"max_tokens"`      // tokens of all members together in one request (default 400000)
-	BudgetUSD      *float64 `toml:"budget_usd"`      // spending limit for the team in one request; 0 = none (default 5)
-	TimeoutMinutes int      `toml:"timeout_minutes"` // the whole request (default 20)
+	MaxTeam        int      `toml:"max_team,omitempty"`        // the most members besides the leader (default 8, at most 8, at least 2)
+	MaxDelegations int      `toml:"max_delegations,omitempty"` // calls to members in one request (default 12)
+	MaxParallel    int      `toml:"max_parallel,omitempty"`    // members working at the same moment (default 3)
+	MaxTokens      int      `toml:"max_tokens,omitempty"`      // tokens of all members together in one request (default 400000)
+	BudgetUSD      *float64 `toml:"budget_usd,omitempty"`      // spending limit for the team in one request; 0 = none (default 5)
+	TimeoutMinutes int      `toml:"timeout_minutes,omitempty"` // the whole request (default 20)
 	// MaxRetries: extra tries after a non-critical failure of a member (a bad connection, a
 	// provider hiccup) before it counts as down (default 2). A rate limit, a missing key or
 	// an auth problem is never retried, however high this is set.
-	MaxRetries int `toml:"max_retries"`
+	MaxRetries int `toml:"max_retries,omitempty"`
 	// RetryBackoffSeconds: the wait before the first retry; it grows a little with each one
 	// (default 2).
-	RetryBackoffSeconds int `toml:"retry_backoff_seconds"`
+	RetryBackoffSeconds int `toml:"retry_backoff_seconds,omitempty"`
 }
 
 type Provider struct {
-	Name      string            `toml:"name"`
-	Kind      string            `toml:"kind"` // openai | anthropic
-	BaseURL   string            `toml:"base_url"`
-	APIKeyEnv []string          `toml:"api_key_env"`
-	Headers   map[string]string `toml:"headers"`
+	Name      string            `toml:"name,omitempty"`
+	Kind      string            `toml:"kind,omitempty"` // openai | anthropic
+	BaseURL   string            `toml:"base_url,omitempty"`
+	APIKeyEnv []string          `toml:"api_key_env,omitempty"`
+	Headers   map[string]string `toml:"headers,omitempty"`
 	// KeyFrom: take keys from another provider (for example ollama-cloud uses the
 	// keys saved for "ollama"). Such a provider has no card on the keys page.
-	KeyFrom string `toml:"key_from"`
+	KeyFrom string `toml:"key_from,omitempty"`
+	// Card: show this provider together with another one: one card on the keys page (the keys, the
+	// status and the number of models of both) and one group in the lists of models. The provider
+	// stays a provider of its own (its own address and models); only the display is joined.
+	// opencode-go has Card = "opencode".
+	Card string `toml:"card,omitempty"`
 	// Discover: how to list the provider's models: ollama | gemini | anthropic |
 	// openai | none. Empty means "guess from the address".
-	Discover string `toml:"discover"`
+	Discover string `toml:"discover,omitempty"`
+}
+
+// GroupName is the name of the card and of the group of models this provider is shown under.
+func (p Provider) GroupName() string {
+	if p.Card != "" {
+		return p.Card
+	}
+	return p.Name
+}
+
+// Variant tells the models of a provider that shares a card from those of the card's own provider:
+// "go" for opencode-go under opencode. Empty for the provider that owns the card.
+func (p Provider) Variant() string {
+	if p.Card == "" || p.Card == p.Name {
+		return ""
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(p.Name, p.Card), "-")
 }
 
 // KeyName is the name under which this provider's keys are stored.
@@ -139,67 +166,73 @@ func (p Provider) NeedsKey() bool {
 }
 
 type Model struct {
-	ID       string  `toml:"id"`
-	Provider string  `toml:"provider"`
-	Name     string  `toml:"model"`
-	Tier     string  `toml:"tier"` // not used any more (a mode is a depth of thinking, not a class of models); still read
-	PriceIn  float64 `toml:"price_in"`
-	PriceOut float64 `toml:"price_out"`
-	Context  int     `toml:"context"`
+	ID       string  `toml:"id,omitempty"`
+	Provider string  `toml:"provider,omitempty"`
+	Name     string  `toml:"model,omitempty"`
+	Tier     string  `toml:"tier,omitempty"` // not used any more (a mode is a depth of thinking, not a class of models); still read
+	PriceIn  float64 `toml:"price_in,omitempty"`
+	PriceOut float64 `toml:"price_out,omitempty"`
+	Context  int     `toml:"context,omitempty"`
 	// MaxOutput is the most tokens one answer may have (0: the provider's default; Anthropic: 16384).
 	// When the limit cuts an answer, the agent asks the model to go on.
-	MaxOutput int  `toml:"max_output"`
-	Tools     bool `toml:"tools"`
+	MaxOutput int  `toml:"max_output,omitempty"`
+	Tools     bool `toml:"tools,omitempty"`
 }
 
 // Mode is a depth of thinking (small, medium, hard, maximum, ultra). MaxSteps is the budget of steps of
 // the agent. Models is the old meaning of a mode (a chain of models); it is only read from config files
 // of version 0.4.x, see migrateModels, and nothing else uses it.
 type Mode struct {
-	Models   []string `toml:"models"`
-	MaxSteps int      `toml:"max_steps"`
+	Models   []string `toml:"models,omitempty"` // old form (a mode listed models); read for old files, see UpgradeLegacy
+	MaxSteps int      `toml:"max_steps,omitempty"`
+	// Temperature (optional) is the sampling temperature of the requests of this mode, for example 0.2
+	// for small and 0.7 for maximum. Unset: the model's own default. A model that refuses a temperature
+	// (the reasoning models of OpenAI) is asked again without it and not asked with it again.
+	Temperature *float64 `toml:"temperature,omitempty"`
 }
 
 type Process struct {
-	Name      string   `toml:"name"`
-	Command   string   `toml:"command"`
-	Args      []string `toml:"args"`
-	Dir       string   `toml:"dir"`
-	Env       []string `toml:"env"`
-	ReadyURL  string   `toml:"ready_url"`
-	AutoStart bool     `toml:"autostart"`
+	Name      string   `toml:"name,omitempty"`
+	Command   string   `toml:"command,omitempty"`
+	Args      []string `toml:"args,omitempty"`
+	Dir       string   `toml:"dir,omitempty"`
+	Env       []string `toml:"env,omitempty"`
+	ReadyURL  string   `toml:"ready_url,omitempty"`
+	AutoStart bool     `toml:"autostart,omitempty"`
 }
 
 type MCPServer struct {
-	Name    string   `toml:"name"`
-	Command string   `toml:"command"`
-	Args    []string `toml:"args"`
-	Env     []string `toml:"env"`
+	Name    string   `toml:"name,omitempty"`
+	Command string   `toml:"command,omitempty"`
+	Args    []string `toml:"args,omitempty"`
+	Env     []string `toml:"env,omitempty"`
 }
 
 type Preset struct {
-	Name   string `toml:"name"`
-	Prompt string `toml:"prompt"`
+	Name   string `toml:"name,omitempty"`
+	Prompt string `toml:"prompt,omitempty"`
 }
 
 type Config struct {
-	Listen      string          `toml:"listen"`
-	Workspace   string          `toml:"workspace"`
-	DefaultMode string          `toml:"default_mode"`
-	Providers   []Provider      `toml:"providers"`
-	Models      []Model         `toml:"models"`
-	Modes       map[string]Mode `toml:"modes"`
-	Processes   []Process       `toml:"processes"`
-	MCP         []MCPServer     `toml:"mcp"`
-	Presets     []Preset        `toml:"presets"`
-	Ultra       Ultra           `toml:"ultra"`
+	// ConfigVersion is 2 in a file written (or upgraded) by 0.5.3 or later; see UpgradeLegacy.
+	ConfigVersion int `toml:"config_version,omitempty"`
+	Listen      string          `toml:"listen,omitempty"`
+	Workspace   string          `toml:"workspace,omitempty"`
+	DefaultMode string          `toml:"default_mode,omitempty"`
+	Providers   []Provider      `toml:"providers,omitempty"`
+	Models      []Model         `toml:"models,omitempty"`
+	Modes       map[string]Mode `toml:"modes,omitempty"`
+	Processes   []Process       `toml:"processes,omitempty"`
+	MCP         []MCPServer     `toml:"mcp,omitempty"`
+	Presets     []Preset        `toml:"presets,omitempty"`
+	Ultra       Ultra           `toml:"ultra,omitempty"`
 
 	// DefaultMode is the depth of thinking of a new session. DefaultModel is the model Relay's own
 	// interface uses when none is chosen; Fallback are the models tried in order when it fails (no key,
 	// a limit, a server error). Both are model ids ("sonnet", "ollama/granite4.1:3b"). The gateway for
 	// other programs uses neither: there the program names the model and no other one takes its place.
-	DefaultModel string   `toml:"default_model"`
-	Fallback     []string `toml:"fallback"`
+	DefaultModel string   `toml:"default_model,omitempty"`
+	Fallback     []string `toml:"fallback,omitempty"`
 }
 
 // Home возвращает каталог данных Relay: $RELAY_HOME или <UserConfigDir>/relay.
@@ -218,10 +251,18 @@ func Home() (string, error) {
 	return h, nil
 }
 
-// Ensure создаёт config.toml из примера, если его ещё нет, и возвращает путь.
+// Ensure создаёт config.toml из примера, если его ещё нет, и возвращает путь. A file from 0.4.x (modes
+// that list models) is brought up to date (UpgradeLegacy), and config.example.toml, the current
+// documented example, is kept next to it.
 func Ensure(home string) (string, error) {
 	path := filepath.Join(home, "config.toml")
+	writeExample(home)
 	if _, err := os.Stat(path); err == nil {
+		if backup, upgraded, err := UpgradeLegacy(path); err != nil {
+			log.Printf("config: could not upgrade %s: %v", path, err)
+		} else if upgraded {
+			log.Printf("config: %s was written by an old version (modes with lists of models); it is rewritten in the current form, the old file is %s", path, backup)
+		}
 		return path, nil
 	}
 	if err := os.WriteFile(path, []byte(ExampleTOML), 0o600); err != nil {
@@ -368,6 +409,18 @@ func (c *Config) addImplicitProviders(provs map[string]bool) {
 	add(Provider{Name: "grok", Kind: "openai", BaseURL: "https://api.x.ai/v1"})
 	add(Provider{Name: "deepseek", Kind: "openai", BaseURL: "https://api.deepseek.com"})
 	add(Provider{Name: "lmstudio", Kind: "openai", BaseURL: "http://127.0.0.1:1234/v1"})
+	// OpenCode Zen (pay per use, with some free models) and OpenCode Go (a subscription): one key,
+	// opencode.ai/auth, for both. Models are listed from <base>/models. Zen serves the open models and
+	// the free ones through chat/completions; its Claude, GPT and Gemini models use other endpoints that
+	// Relay does not speak, so for those use the maker's own provider.
+	add(Provider{Name: "opencode", Kind: "openai", BaseURL: "https://opencode.ai/zen/v1", APIKeyEnv: []string{"OPENCODE_API_KEY"}, Discover: "openai"})
+	add(Provider{Name: "opencode-go", Kind: "openai", BaseURL: "https://opencode.ai/zen/go/v1", KeyFrom: "opencode", Discover: "openai", Card: "opencode"})
+	// a config.toml made by an older Relay has opencode-go without Card: it is shown under opencode as well
+	for i := range c.Providers {
+		if p := &c.Providers[i]; p.Name == "opencode-go" && p.Card == "" && p.KeyFrom == "opencode" {
+			p.Card = "opencode"
+		}
+	}
 }
 
 // addImplicitProcesses makes sure /ollama and /llamacpp work with an old config.toml:

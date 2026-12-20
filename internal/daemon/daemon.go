@@ -95,7 +95,11 @@ func Run(args []string) int {
 	httpSrv := &http.Server{Handler: srv.Handler()}
 
 	infoPath := filepath.Join(home, "daemon.json")
-	info, _ := json.Marshal(proto.DaemonInfo{Addr: ln.Addr().String(), Token: token, PID: os.Getpid()})
+	buildID, err := proto.ExecutableBuildID()
+	if err != nil {
+		return fail(fmt.Errorf("identify Relay executable: %w", err))
+	}
+	info, _ := json.Marshal(proto.DaemonInfo{Addr: ln.Addr().String(), Token: token, PID: os.Getpid(), BuildID: buildID})
 	if err := os.WriteFile(infoPath, info, 0o600); err != nil {
 		return fail(err)
 	}

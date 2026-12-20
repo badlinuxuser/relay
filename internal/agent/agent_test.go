@@ -168,6 +168,67 @@ func TestAToolCallCutByTheLimitIsNotRunAndIsAskedAgain(t *testing.T) {
 	}
 }
 
+func TestInterruptedTextStreamIsContinuedInsteadOfSilentlyFinishing(t *testing.T) {
+	var second string
+	a, s := newAgent(t, 4, func(w http.ResponseWriter, body string, n int) {
+		if n == 1 {
+			chunk(w, `{"content":"The task is half done"}`, "")
+			// No finish_reason and no [DONE]: simulate a dropped connection.
+		} else {
+			second = body
+			chunk(w, `{"content":" and now it is complete."}`, "stop")
+			done(w)
+		}
+	})
+	evs, err := run(t, a, s, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(second, "stream ended unexpectedly") {
+		t.Fatalf("the agent must ask the model to continue the interrupted response: %s", second)
+	}
+	if got := texts(evs); got != "The task is half done and now it is complete." {
+		t.Fatalf("the visible answer should continue without losing the first part: %q", got)
+	}
+	if !strings.Contains(notices(evs), "stream ended early") {
+		t.Errorf("the interruption should be visible in the status line: %q", notices(evs))
+	}
+}
+
+func TestIncompleteToolArgumentsWithoutLengthFinishAreDroppedAndRepaired(t *testing.T) {
+	var second string
+	a, s := newAgent(t, 4, func(w http.ResponseWriter, body string, n int) {
+		if n == 1 {
+			// Simulate a provider that closes its SSE stream without a finish_reason.
+			chunk(w, `{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"write_file","arguments":"{\"path\":\"main.py\",\"content\":\"unfinished"}}]}`, "")
+		} else {
+			second = body
+			chunk(w, `{"content":"I will retry with complete arguments."}`, "stop")
+		}
+		done(w)
+	})
+	evs, err := run(t, a, s, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range evs {
+		if e.Type == "tool_call" || e.Type == "tool_result" {
+			t.Fatalf("invalid call must not be exposed or executed: %+v", e)
+		}
+	}
+	for _, m := range s.Messages {
+		if len(m.ToolCalls) != 0 {
+			t.Fatalf("invalid tool call must not be retained in history: %+v", m)
+		}
+	}
+	if !strings.Contains(second, "incomplete or invalid JSON") || !strings.Contains(second, "write_file") {
+		t.Fatalf("the model must be told to regenerate the incomplete call: %s", second)
+	}
+	if !strings.Contains(texts(evs), "complete arguments") {
+		t.Fatalf("expected the model's recovery response, got %q", texts(evs))
+	}
+}
+
 func TestALongTaskGoesPastTheSoftLimitAndEndsWithASummary(t *testing.T) {
 	var last string
 	var steps int32
@@ -596,6 +657,19 @@ func TestTheModeSetsTheDepthOfThinking(t *testing.T) {
 		}
 		if !strings.Contains(body, `"model":"m"`) {
 			t.Errorf("%s: the model is the default one: %s", mode, body)
+		}
+	}
+}
+
+func TestSystemPromptAsksForTheLanguageOfTheUser(t *testing.T) {
+	cfg := &config.Config{}
+	for _, agentMode := range []bool{false, true} {
+		sys := buildSystem(cfg, &session.Session{Mode: "small", Workspace: "/w"}, agentMode, "", false)
+		if !strings.Contains(sys, "Reply in the language the user writes in") {
+			t.Errorf("agent=%v: the language rule is missing", agentMode)
+		}
+		if !strings.HasSuffix(sys, languagePrompt) {
+			t.Errorf("agent=%v: the rule goes last, where it is not drowned by the rest", agentMode)
 		}
 	}
 }

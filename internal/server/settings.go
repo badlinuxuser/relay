@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"net/http"
 
+	"relay/internal/mascot"
 	"relay/internal/proto"
 	"relay/internal/settings"
 )
@@ -76,6 +77,12 @@ func (s *Server) handleSetSettings(w http.ResponseWriter, r *http.Request) {
 	if next.DefaultMode != "" {
 		if _, ok := s.cfg.Modes[next.DefaultMode]; !ok {
 			httpErr(w, 400, "unknown mode "+next.DefaultMode)
+			return
+		}
+	}
+	if next.MascotName != cur.MascotName {
+		if _, err := mascot.Load(s.home, next.MascotName); err != nil {
+			httpErr(w, 400, err.Error())
 			return
 		}
 	}

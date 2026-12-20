@@ -574,3 +574,22 @@ func TestGatewayPassesReasoningEffortFromTheClient(t *testing.T) {
 		t.Errorf("Relay sets no depth of its own for a program, and drops a level it does not know: %v", up[1:])
 	}
 }
+
+func TestGatewayPassesOnARequestThatTheProviderRefused(t *testing.T) {
+	for _, status := range []int{400, 404, 413, 422} {
+		got, typ := gwFailure(&provider.Error{Status: status, Msg: "HTTP " + http.StatusText(status)})
+		if got != http.StatusBadRequest || typ != "invalid_request_error" {
+			t.Errorf("provider %d: gateway %d %s; a refused request is a 400, not a 502 that clients retry", status, got, typ)
+		}
+	}
+	if got, _ := gwFailure(&provider.Error{Status: 500}); got != http.StatusBadGateway {
+		t.Errorf("a provider server error stays a 502, got %d", got)
+	}
+	if got, _ := gwFailure(&provider.Error{Status: 404, RateLimited: true}); got != http.StatusTooManyRequests {
+		t.Errorf("a rate limit wins over the status: %d", got)
+	}
+}
+
+// Some tests make the upstream fail with a 500 and count the requests; the pauses of provider.Retrying
+// would change the counts and slow them down.
+func init() { provider.MaxTransientRetries = 0 }

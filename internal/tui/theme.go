@@ -23,6 +23,12 @@ type theme struct {
 	card   string // background behind the mascot; equal to bg, so the mascot has no backdrop
 }
 
+// claudeTint: the mascot "claude" is chosen, and the small mode is drawn in the orange of Claude
+// instead of green (a nod to Claude Code; the other modes keep their colours). It is set from the
+// settings by the interface (see mascotHolder.sync); the interface draws on one goroutine, so a plain
+// variable is enough.
+var claudeTint bool
+
 // themeFor вычисляет тему; для maximum цвета плывут по радуге вместе с кадром t.
 func themeFor(mode string, t int) theme {
 	switch mode {
@@ -36,12 +42,16 @@ func themeFor(mode string, t int) theme {
 		h := math.Mod(float64(t)*0.012, 1)
 		return withCard(theme{name: "maximum", accent: hsvToHex(h, 0.62, 1), soft: hsvToHex(h+0.5, 0.45, 0.62), bg: "#0F1014"})
 	default:
+		if claudeTint {
+			return withCard(theme{name: "small-claude", accent: "#E8845F", soft: "#A4502F", bg: "#150E0B"})
+		}
 		return withCard(theme{name: "small", accent: "#67DD5D", soft: "#2E8B3E", bg: "#0C1510"})
 	}
 }
 
 type styles struct {
 	accent, accentBold, soft, text, bold, gray, dim, red lipgloss.Style
+	sel string // background of the chosen row of a list: a little of the accent on the background of the mode
 }
 
 func newStyles(th theme) styles {
@@ -55,6 +65,7 @@ func newStyles(th theme) styles {
 		gray:       fg(colGray),
 		dim:        fg(colDim),
 		red:        fg(colRed),
+		sel:        mixHex(th.bg, th.accent, 0.2),
 	}
 }
 

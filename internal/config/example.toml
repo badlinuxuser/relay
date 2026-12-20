@@ -1,6 +1,11 @@
 # Relay configuration. This file is created automatically on first run.
 # API keys are NOT stored here: add them with `relay keys` (or /keys in the UI),
 # which opens a page in your browser. Keys are saved to keys.json and persist between sessions.
+# Interface preferences (mascot, speed of the text, sidebar blocks, ...) are NOT here: they are in
+# settings.json, which is changed on the /settings page. The mascots are files in the "mascots" folder.
+# config.example.toml next to this file is always the current documented example: compare with it.
+
+config_version = 2
 
 listen = "127.0.0.1:8787"     # backend address (also the OpenAI-compatible gateway at /v1)
 default_mode = "medium"       # how deeply the model thinks: small | medium | hard | maximum (see "modes" below)
@@ -87,6 +92,24 @@ name = "openrouter"
 kind = "openai"
 base_url = "https://openrouter.ai/api/v1"
 
+# OpenCode Zen: a gateway to coding models, some of them free. The key is from opencode.ai/auth (or the
+# variable OPENCODE_API_KEY). The open models and the free ones work here; its Claude, GPT and Gemini models
+# use other endpoints, use the provider of their maker for those.
+[[providers]]
+name = "opencode"
+kind = "openai"
+base_url = "https://opencode.ai/zen/v1"
+api_key_env = ["OPENCODE_API_KEY"]
+
+# OpenCode Go (the $10 subscription): the same key, its own address and its own models. card = "opencode"
+# shows it together with Zen: one card on the keys page, one group in the lists of models (marked "go").
+[[providers]]
+name = "opencode-go"
+kind = "openai"
+base_url = "https://opencode.ai/zen/go/v1"
+key_from = "opencode"
+card = "opencode"
+
 # ------------------------------------------------------------------- models
 # price_in / price_out: USD per 1M tokens (used for cost tracking, fill in yourself)
 # tools = true: the model can call tools (required for agent mode)
@@ -160,6 +183,11 @@ context = 128000
 # Modes are a feature of Relay's own interface. Other programs (OpenCode, Claude Code, Aider, ...)
 # reach your models through the gateway: they choose a model by its id and Relay only passes the
 # request to it, so modes and the fallback list do not apply to them.
+# How hard the model thinks is sent as reasoning_effort: small low, medium medium, hard high, maximum
+# xhigh (a model without that level gets high, a model with no such setting gets none).
+# temperature is optional (not set: the model's own default); a model that refuses it is asked again without it:
+#   [modes.small]
+#   temperature = 0.2
 
 [modes.small]
 max_steps = 10

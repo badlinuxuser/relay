@@ -353,6 +353,7 @@ func (s *Server) handleAnthropicMessages(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		status, _ := gwFailure(err)
+		gwLog(r, req.Model, status, err)
 		if aw.opened {
 			aw.event("error", map[string]any{"type": "error", "error": map[string]any{"type": anErrorType(status), "message": err.Error()}})
 			return

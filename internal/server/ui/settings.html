@@ -64,6 +64,17 @@ input.num{width:92px}
 .tabs{display:flex;gap:8px;margin:0 0 16px}
 .tabs button{border-color:var(--line);color:var(--dim)}
 .tabs button.on{border-color:var(--soft);color:var(--accent);background:#1c3326}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px;margin:12px 0 0}
+.mcard{background:#0e1812;border:1px solid var(--line);border-radius:10px;padding:10px 10px 9px;cursor:pointer;text-align:left;color:var(--text);font:inherit;display:flex;flex-direction:column;gap:6px;min-width:0}
+.mcard:hover{border-color:var(--soft);background:#122019}
+.mcard.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.mcard.bad{opacity:.55;cursor:not-allowed}
+.mcard .pv{height:84px;display:flex;align-items:center;justify-content:center;overflow:hidden;color:var(--accent)}
+.mcard .pv pre{margin:0;font:12px/1.15 ui-monospace,Menlo,Consolas,monospace;color:var(--accent)}
+.mcard .pv img{max-width:100%;max-height:84px;image-rendering:pixelated}
+.mcard .pv .big{font-size:34px}
+.mcard b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcard small{color:var(--dim);font-size:12px;line-height:1.3}
 .lang{position:fixed;top:10px;right:12px;display:flex;gap:4px;z-index:5}
 .lang button{padding:3px 9px;font-size:12px;border-color:var(--line);color:var(--dim)}
 .lang button.on{color:var(--accent);border-color:var(--soft)}
@@ -102,8 +113,13 @@ input.num{width:92px}
     'While the agent builds':'Пока агент создаёт','Progress: a progress bar with the stage (writing the code, checking, starting, writing the skill) instead of the model\u2019s reasoning. Thoughts: show the reasoning and the answer as usual.':'Прогресс: полоса с этапом (пишет код, проверяет, запускает, пишет навык) вместо рассуждений модели. Мысли: рассуждения и ответ показываются как обычно.',
     'Progress bar':'Полоса прогресса','Thoughts and answers':'Мысли и ответы',
     'Offer to build what is missing':'Предлагать создать недостающее','When you ask for something that no tool or skill can do, the agent offers to build one. If you decline, it does the task as well as it can without it.':'Если вы просите то, чего не умеет ни один инструмент или навык, агент предложит создать нужный. Если вы откажетесь, он сделает задачу как сможет без него.',
+    'Context':'Контекст','When the conversation grows too big for the model, Relay saves the context in the folder of the session, starts a new internal session, hands the model a summary and goes on. In the list it stays one session. Deleting the session deletes the saved context too.':'Когда разговор становится слишком большим для модели, Relay сохраняет контекст в папке сессии, начинает новую внутреннюю сессию, передаёт модели краткое изложение и продолжает работу. В списке это остаётся одна сессия. При удалении сессии удаляется и сохранённый контекст.',
+    'Switch automatically, keeping the context':'Менять сессию автоматически с сохранением контекста','Off: when the conversation does not fit, old tool results are shortened and the oldest messages are left out.':'Выключено: когда разговор не помещается, старые результаты инструментов сокращаются, а самые ранние сообщения отбрасываются.',
+    'When to switch':'Когда менять','Auto':'Авто','A set size':'Заданный размер',
+    'Auto: at about 60% of the window of the model (the \u201Ccontext\u201D of the model in config.toml, or the limit the provider itself names when it refuses a request; 128k tokens if neither is known). A set size: when the conversation reaches the number of tokens below.':'Авто: примерно при 60% окна модели («context» модели в config.toml или лимит, который провайдер сам называет, отклоняя запрос; 128 тыс. токенов, если неизвестно ни то ни другое). Заданный размер: когда разговор достигает числа токенов ниже.',
+    'Size, tokens':'Размер, токенов','The conversation size at which the context is handed over (4000 to 2000000). Never above what the model accepts.':'Размер разговора, при котором контекст передаётся дальше (от 4000 до 2000000). Не больше того, что принимает модель.',
     'Interface':'Интерфейс','Side panel':'Боковая панель','The panel with the mascot, mode, model, tokens and running processes.':'Панель с маскотом, режимом, моделью, токенами и запущенными процессами.',
-    'Show when the window is wide':'Показывать, когда окно широкое','Hide':'Скрыть','Mascot':'Маскот','Mascot block':'Блок маскота','Overview block':'Обзор','Processes block':'Процессы','Extensions block':'Расширения','Show mascot and its mood caption.':'Показывать маскота и его эмоцию.','Show mode, model, folder, token and cost information.':'Показывать режим, модель, папку, токены и стоимость.','Show running local processes.':'Показывать запущенные локальные процессы.','Show MCP servers and installed skills.':'Показывать MCP-серверы и установленные навыки.','Draw the mascot in the side panel.':'Рисовать маскота в боковой панели.',
+    'Show when the window is wide':'Показывать, когда окно широкое','Hide':'Скрыть','Mascot':'Маскот','Choose the mascot':'Выбор маскота','Click a mascot to use it. It changes in the interface within a few seconds.':'Нажмите на маскота, чтобы выбрать его. В интерфейсе он сменится за несколько секунд.','Your own mascots: put a .txt, .png, .jpg or .gif file, or a folder of frames (1.txt, 2.txt, ...) into {0}. Relay picks them up by itself. A folder may have joy, surprise, noticed and tired pictures too.':'Свои маскоты: положите файл .txt, .png, .jpg или .gif либо папку с кадрами (1.txt, 2.txt, ...) в {0}. Relay подхватит их сам. В папке могут быть ещё картинки joy, surprise, noticed и tired.','Pixel mascot (built in)':'Пиксельный маскот (встроенный)','pixels':'пиксели','text':'текст','animated':'анимация','frames':'кадров','Mascot selected: {0}':'Маскот выбран: {0}','Using a mascot from a path: {0}':'Маскот по пути: {0}','Overview block':'Обзор','Processes block':'Процессы','Extensions block':'Расширения','Show mascot and its mood caption.':'Показывать маскота и его эмоцию.','Show mode, model, folder, token and cost information.':'Показывать режим, модель, папку, токены и стоимость.','Show running local processes.':'Показывать запущенные локальные процессы.','Show MCP servers and installed skills.':'Показывать MCP-серверы и установленные навыки.','Draw the mascot in the side panel.':'Рисовать маскота в боковой панели.',
     'Text width':'Ширина текста','Wrap the chat at this many columns (40 to 240). 0 uses the whole width.':'Переносить чат по этому числу столбцов (от 40 до 240). 0 использует всю ширину.',
     'Mouse in the interface':'Мышь в интерфейсе','On: click the lists and scroll with the wheel. Off: select and copy text with the mouse as in any terminal (scroll with pgup/pgdn or shift+up/down). With it on, press f2 (or type /select) to freeze the screen, then select text with the mouse.':'Включена: клики по спискам и прокрутка колесом. Выключена: текст выделяется и копируется мышью, как в любом терминале (прокрутка pgup/pgdn или shift+вверх/вниз). Когда включена, нажмите f2 (или введите /select), чтобы заморозить экран, и выделяйте текст мышью.',
     'Launcher':'Запуск серверов','Local servers from config.toml. Start them from the interface with /ollama or /llamacpp, stop with /stop.':'Локальные серверы из config.toml. Запускайте их из интерфейса командами /ollama и /llamacpp, останавливайте командой /stop.',
@@ -159,6 +175,50 @@ input.num{width:92px}
     s.value=get(); s.onchange=function(){ set(s.value); save(); }; return s;
   }
 
+  var timers=[];
+  function stopTimers(){ timers.forEach(function(x){ clearInterval(x); clearTimeout(x); }); timers=[]; }
+  function isCurrent(m){ var n=(view.settings.mascot_name||'relay').toLowerCase(); return n===String(m.id).toLowerCase() || (m.builtin && (n==='relay'||n==='builtin'||n==='default')); }
+  // the mascots: the built-in one and the files of the mascots folder, each with a live preview
+  function mascotPicker(c){
+    var head=el('div','hintline',t('Click a mascot to use it. It changes in the interface within a few seconds.'));
+    var box=el('div','mgrid'), note=el('p','hintline'), cur=el('p','hintline');
+    c.appendChild(head); c.appendChild(box); c.appendChild(cur); c.appendChild(note);
+    api('GET','/api/mascots').then(function(v){
+      note.textContent=t('Your own mascots: put a .txt, .png, .jpg or .gif file, or a folder of frames (1.txt, 2.txt, ...) into {0}. Relay picks them up by itself. A folder may have joy, surprise, noticed and tired pictures too.', v.dir);
+      var known=false, cards=[];
+      v.mascots.forEach(function(m){
+        var on=isCurrent(m); if(on) known=true;
+        var b=el('button','mcard'+(on?' on':'')+(m.error?' bad':'')); b.type='button';
+        var pv=el('div','pv'); b.appendChild(pv);
+        b.appendChild(el('b',null,m.builtin?t('Pixel mascot (built in)'):m.title));
+        var meta=m.builtin?m.description:(m.error?m.error:[m.kind==='image'?t('pixels'):t('text'), m.animated?t('animated')+' · '+m.frames+' '+t('frames'):''].filter(Boolean).join(' · '));
+        b.appendChild(el('small',null,meta||''));
+        if(m.builtin){ pv.appendChild(el('span','big','\u25C6')); }
+        else if(!m.error){ preview(pv, m.id); }
+        if(!m.error) b.onclick=function(){
+          view.settings.mascot_name=m.id; cards.forEach(function(x){ x.className=x.className.replace(' on',''); }); b.className+=' on';
+          cur.textContent=''; save(t('Mascot selected: {0}', m.builtin?'relay':m.title));
+        };
+        cards.push(b); box.appendChild(b);
+      });
+      if(!known){ cur.textContent=t('Using a mascot from a path: {0}', view.settings.mascot_name); }
+    }).catch(fail);
+  }
+  function preview(pv, id){
+    api('GET','/api/mascots/'+encodeURIComponent(id)+'/preview').then(function(p){
+      if(p.images&&p.images.length){
+        var im=el('img'); im.alt=''; im.src=p.images[0]; pv.appendChild(im); var k=0;
+        function step(){ k=(k+1)%p.images.length; im.src=p.images[k]; var d=(p.hold_ms&&p.hold_ms[k])||(p.fps>0?1000/p.fps:250); timers.push(setTimeout(step,d)); }
+        if(p.images.length>1) timers.push(setTimeout(step,(p.hold_ms&&p.hold_ms[0])||(p.fps>0?1000/p.fps:250)));
+        return;
+      }
+      if(!p.frames||!p.frames.length) return;
+      var pre=el('pre'); pv.appendChild(pre); var i=0;
+      function show(){ pre.textContent=p.frames[i].join('\n'); var d=(p.hold_ms&&p.hold_ms[i])||(p.fps>0?1000/p.fps:250); i=(i+1)%p.frames.length; if(p.frames.length>1) timers.push(setTimeout(show,d)); }
+      show();
+    }).catch(function(){});
+  }
+
   function sessions(c, list){
     var box=el('div'); c.appendChild(box);
     function draw(list){
@@ -190,7 +250,7 @@ input.num{width:92px}
   document.getElementById('tab-sessions').onclick=function(){ setTab('sessions'); };
 
   function render(){
-    var root=document.getElementById('root'); root.textContent='';
+    stopTimers(); var root=document.getElementById('root'); root.textContent='';
     document.getElementById('tab-general').className = tab==='general'?'on':'';
     document.getElementById('tab-sessions').className = tab==='sessions'?'on':'';
     var s=view.settings;
@@ -212,13 +272,28 @@ input.num{width:92px}
       toggle(function(){return s.suggest_tools;}, function(v){s.suggest_tools=v;}));
     root.appendChild(c);
 
+    c=card(t('Context'),t('When the conversation grows too big for the model, Relay saves the context in the folder of the session, starts a new internal session, hands the model a summary and goes on. In the list it stays one session. Deleting the session deletes the saved context too.'));
+    var cs=s.context_switch||{enabled:true,auto:true,tokens:64000};
+    row(c,t('Switch automatically, keeping the context'),t('Off: when the conversation does not fit, old tool results are shortened and the oldest messages are left out.'),
+      toggle(function(){return cs.enabled;}, function(v){cs.enabled=v;s.context_switch=cs;}));
+    var when=el('select'); [['auto',t('Auto')],['size',t('A set size')]].forEach(function(o){ var op=el('option',null,o[1]); op.value=o[0]; when.appendChild(op); });
+    when.value=cs.auto?'auto':'size';
+    when.onchange=function(){ cs.auto=(when.value==='auto'); s.context_switch=cs; save().then(render); };
+    row(c,t('When to switch'),t('Auto: at about 60% of the window of the model (the \u201Ccontext\u201D of the model in config.toml, or the limit the provider itself names when it refuses a request; 128k tokens if neither is known). A set size: when the conversation reaches the number of tokens below.'), when);
+    if(!cs.auto){
+      var tk=el('input','num'); tk.type='number'; tk.min=4000; tk.max=2000000; tk.step=1000; tk.value=cs.tokens;
+      tk.onchange=function(){ cs.tokens=parseInt(tk.value||'0',10)||0; s.context_switch=cs; save().then(render); };
+      row(c,t('Size, tokens'),t('The conversation size at which the context is handed over (4000 to 2000000). Never above what the model accepts.'), tk);
+    }
+    root.appendChild(c);
+
     c=card(t('Interface'));
     row(c,t('Side panel'),t('The panel with the mascot, mode, model, tokens and running processes.'),
       select([['auto',t('Show when the window is wide')],['hidden',t('Hide')]], function(){return s.sidebar;}, function(v){s.sidebar=v;}));
     row(c,t('Mascot'),t('Draw the mascot in the side panel.'),
-      toggle(function(){return s.mascot;}, function(v){s.mascot=v;var sc=s.sidebar_sections||{mascot:true,overview:true,processes:true,extensions:true};sc.mascot=v;s.sidebar_sections=sc;}));
-    var sections = s.sidebar_sections || {mascot:true,overview:true,processes:true,extensions:true};
-    row(c,t('Mascot block'),t('Show mascot and its mood caption.'),toggle(function(){return sections.mascot;},function(v){sections.mascot=v;s.sidebar_sections=sections;s.mascot=v;}));
+      toggle(function(){return s.mascot;}, function(v){s.mascot=v;}));
+    mascotPicker(c);
+    var sections = s.sidebar_sections || {overview:true,processes:true,extensions:true};
     row(c,t('Overview block'),t('Show mode, model, folder, token and cost information.'),toggle(function(){return sections.overview;},function(v){sections.overview=v;s.sidebar_sections=sections;}));
     row(c,t('Processes block'),t('Show running local processes.'),toggle(function(){return sections.processes;},function(v){sections.processes=v;s.sidebar_sections=sections;}));
     row(c,t('Extensions block'),t('Show MCP servers and installed skills.'),toggle(function(){return sections.extensions;},function(v){sections.extensions=v;s.sidebar_sections=sections;}));
